@@ -6,7 +6,18 @@ export type User = {
   name: string
   role: UserRole
   phone: string
-  status: 'menunggu' | 'aktif' | 'ditolak'
+  status: 'menunggu' | 'aktif' | 'ditolak' | 'dihapus'
+  profilePhoto?: string | null
+}
+
+export type ApiVehicle = {
+  id_bentor: string
+  id_pemilik: string | null
+  plat_nomor: string
+  kapasitas_maks_kantong: number
+  status_operasional: string
+  pemilik: { id_pengguna: string; nama_lengkap: string; username: string } | null
+  penugasan: { id_penugasan: string; status_tugas: string }[]
 }
 
 export type Building = {
@@ -37,6 +48,8 @@ export type ApiAssignment = {
   id_sopir: string
   id_bentor: string
   tanggal_penugasan: string
+  waktu_diambil: string | null
+  batas_waktu: string | null
   total_rencana_kantong: number
   nama_lokasi_tpa_target: string
   status_tugas: string
@@ -72,6 +85,8 @@ export type OfficialDisposal = {
   radiusMeters: number
 }
 
+const apiBaseUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+
 export async function apiRequest<T>(
   path: string,
   token?: string,
@@ -85,7 +100,7 @@ export async function apiRequest<T>(
 
   let response: Response
   try {
-    response = await fetch(path, { ...init, headers })
+    response = await fetch(apiUrl(path), { ...init, headers })
   } catch {
     throw new Error('Tidak dapat terhubung ke server SIPES. Periksa koneksi internet atau coba lagi.')
   }
@@ -96,5 +111,6 @@ export async function apiRequest<T>(
 }
 
 export function apiUrl(path: string) {
-  return path.startsWith('http') ? path : path
+  if (/^https?:\/\//i.test(path) || !apiBaseUrl) return path
+  return `${apiBaseUrl}${path.startsWith('/') ? path : `/${path}`}`
 }

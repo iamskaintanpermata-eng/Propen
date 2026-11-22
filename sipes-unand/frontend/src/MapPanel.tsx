@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Circle, LayersControl, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import type { LatLngExpression } from 'leaflet'
 import { divIcon, latLngBounds } from 'leaflet'
@@ -63,11 +63,11 @@ function FitRoute({ positions }: { positions: Position[] }) {
   return null
 }
 
-function RoadRoute({ stops, destination, onError }: { stops: Position[]; destination: OfficialDisposal | null; onError: (message: string) => void }) {
+function RoadRoute({ start, stops, destination, onError }: { start: Position; stops: Position[]; destination: OfficialDisposal | null; onError: (message: string) => void }) {
   const [result, setResult] = useState<RoadRouteResult>({ coordinates: [], error: '' })
   const coordinates = useMemo(
-    () => [...stops, ...(destination ? [{ latitude: destination.latitude, longitude: destination.longitude }] : [])],
-    [stops, destination],
+    () => [start, ...stops, ...(destination ? [{ latitude: destination.latitude, longitude: destination.longitude }] : [])],
+    [start, stops, destination],
   )
   const requestPath = coordinates.map((point) => `${point.longitude},${point.latitude}`).join(';')
 
@@ -115,25 +115,30 @@ export default function MapPanel({
   compact?: boolean
 }) {
   const [routeError, setRouteError] = useState('')
+  const [routeStart, setRouteStart] = useState<Position>({ latitude: campusCenter[0], longitude: campusCenter[1] })
+  const hasCapturedDriverStart = useRef(false)
   const routeStops = route ?? []
   const routePositions = routeStops.map((building) => ({ latitude: building.koordinat_lat, longitude: building.koordinat_long }))
-  const routeCoordinates = [...routePositions, ...(officialDisposal ? [{ latitude: officialDisposal.latitude, longitude: officialDisposal.longitude }] : [])]
+  useEffect(() => {
+    if (!driverPosition || hasCapturedDriverStart.current) return
+    hasCapturedDriverStart.current = true
+    setRouteStart(driverPosition)
+  }, [driverPosition])
+  const routeCoordinates = [routeStart, ...routePositions, ...(officialDisposal ? [{ latitude: officialDisposal.latitude, longitude: officialDisposal.longitude }] : [])]
   const requestPath = routeCoordinates.map((point) => `${point.longitude},${point.latitude}`).join(';')
   const fitPositions = route
     ? [
+      routeStart,
       ...routePositions,
       ...(officialDisposal ? [{ latitude: officialDisposal.latitude, longitude: officialDisposal.longitude }] : []),
-      ...(driverPosition ? [driverPosition] : []),
     ]
     : [
       ...buildings.map((building) => ({ latitude: building.koordinat_lat, longitude: building.koordinat_long })),
       ...(officialDisposal ? [{ latitude: officialDisposal.latitude, longitude: officialDisposal.longitude }] : []),
     ]
-  const routeUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${routeCoordinates.map((point) => `${point.latitude},${point.longitude}`).join(';')}`
-
   return (
     <div className={`map-panel ${compact ? 'map-panel-compact' : ''}`}>
-      <div className="map-attribution-note"><span /> Peta kampus <strong>Limau Manis</strong>{routeStops.length > 0 && <a href={routeUrl} target="_blank" rel="noreferrer">Buka rute</a>}</div>
+      <div className="map-attribution-note"><span /> Peta kampus <strong>Limau Manis</strong>{routeStops.length > 0 && <small className="map-route-label">Rute jalan optimal di peta ini</small>}</div>
       <MapContainer center={campusCenter} zoom={16} scrollWheelZoom={!compact} className="campus-map">
         <LayersControl position="topright">
           <LayersControl.BaseLayer checked name="Satelit">
@@ -179,10 +184,10 @@ export default function MapPanel({
           <Circle center={[officialDisposal.latitude, officialDisposal.longitude]} radius={officialDisposal.radiusMeters} pathOptions={{ color: '#8055bd', fillOpacity: 0.08 }} />
         </>}
         {driverPosition && <Marker position={[driverPosition.latitude, driverPosition.longitude]} icon={driverIcon()}><Popup>Posisi terakhir sopir</Popup></Marker>}
-        {(routeStops.length > 1 || officialDisposal) && <RoadRoute key={requestPath} stops={routePositions} destination={officialDisposal} onError={setRouteError} />}
+        {routeStops.length > 0 && <RoadRoute key={requestPath} start={routeStart} stops={routePositions} destination={officialDisposal} onError={setRouteError} />}
         <FitRoute positions={fitPositions} />
       </MapContainer>
-      {routeError && <div className="map-route-error" role="status">{routeError} Urutan titik jemput tetap ditampilkan; buka rute eksternal untuk navigasi jalan.</div>}
+      {routeError && <div className="map-route-error" role="status">{routeError} Urutan titik jemput tetap ditampilkan; jalur jalan belum dapat dimuat di peta.</div>}
       <div className="map-legend"><span><i className="legend-green" /> Gedung / jemput</span>{officialDisposal && <span><i className="legend-purple" /> PPST UNAND</span>}{driverPosition && <span><i className="legend-blue" /> Posisi sopir</span>}</div>
     </div>
   )

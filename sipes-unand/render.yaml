@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: sipes-api
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./sipes-unand/Dockerfile
+    dockerContext: ./sipes-unand
+    healthCheckPath: /api/health
+    disk:
+      name: sipes-uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: OFFICIAL_DISPOSAL_NAME
+        value: PPST UNAND
+      - key: OFFICIAL_DISPOSAL_LATITUDE
+        value: -0.915703
+      - key: OFFICIAL_DISPOSAL_LONGITUDE
+        value: 100.463788
+      - key: OFFICIAL_DISPOSAL_RADIUS_METERS
+        value: 100
+      - key: AUTO_ASSIGNMENT_LOAD_PERCENT
+        value: 80
+      - key: INITIAL_ADMIN_USERNAME
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      - key: INITIAL_ADMIN_NAME
+        sync: false
+      - key: INITIAL_ADMIN_PHONE
+        sync: false

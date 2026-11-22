@@ -107,8 +107,8 @@ async function main() {
   }
 
   const vehicles = [
-    { id_bentor: 'BTR-01', plat_nomor: 'BA 3421 QW', kapasitas_maks_kantong: 50, status_operasional: 'tersedia' },
-    { id_bentor: 'BTR-02', plat_nomor: 'BA 5612 QA', kapasitas_maks_kantong: 60, status_operasional: 'tersedia' },
+    { id_bentor: 'BTR-01', plat_nomor: 'BA 3421 QW', kapasitas_maks_kantong: 20, status_operasional: 'tersedia' },
+    { id_bentor: 'BTR-02', plat_nomor: 'BA 5612 QA', kapasitas_maks_kantong: 20, status_operasional: 'tersedia' },
   ];
   for (const vehicle of vehicles) {
     await prisma.armadaBentor.upsert({

@@ -46,7 +46,7 @@
 
 .brand-copy strong {
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 23px;
+  font-size: 25px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -1.4px;
@@ -58,7 +58,7 @@
 
 .brand-copy small {
   color: #89958e;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.15px;
 }
@@ -66,7 +66,7 @@
 .workspace-label {
   margin: 0 0 10px 11px;
   color: #a1aaa4;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.15px;
 }
@@ -85,7 +85,7 @@
   gap: 12px;
   padding: 0 12px;
   color: #69766e;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   background: transparent;
@@ -124,7 +124,7 @@
   margin-left: auto;
   place-items: center;
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   background: #e18a50;
   border-radius: 6px;
 }
@@ -159,13 +159,13 @@
 .green-card > strong {
   display: block;
   color: #214e35;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .green-card p {
   margin: 4px 0 12px;
   color: #7b8b7f;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -194,7 +194,7 @@
 
 .green-card > small {
   color: #87948a;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .green-card > small span {
@@ -222,7 +222,7 @@
   flex: 0 0 auto;
   place-items: center;
   color: #426d50;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   background: #e6f0e7;
   border: 2px solid #fff;
@@ -237,13 +237,13 @@
 .profile-copy strong,
 .top-profile > span:nth-child(2) {
   color: #344139;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .profile-copy small {
   color: #929c95;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .profile-more {
@@ -281,7 +281,7 @@
 .breadcrumb {
   gap: 9px;
   color: #a1aaa4;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .breadcrumb strong {
@@ -306,7 +306,7 @@
   gap: 7px;
   padding: 0 10px;
   color: #39714b;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   background: #f0f7f1;
   border: 1px solid #dcebe0;
@@ -337,7 +337,7 @@
   max-width: min(320px, 80vw);
   padding: 8px 10px;
   color: #8c3c32;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.4;
   background: #fff;
   border: 1px solid #f0d7d4;
@@ -348,7 +348,7 @@
 .campus-status {
   gap: 7px;
   color: #607168;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .campus-status > span,
@@ -417,7 +417,7 @@
 .avatar-small {
   width: 29px;
   height: 29px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .top-profile > svg {
@@ -441,7 +441,7 @@
 .eyebrow,
 .section-kicker {
   color: #809086;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.15px;
 }
@@ -467,7 +467,7 @@
   margin: 0;
   color: #20352a;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: clamp(27px, 2.8vw, 34px);
+  font-size: clamp(29px, 2.8vw, 36px);
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -1.4px;
@@ -480,7 +480,7 @@
 .page-heading > div:first-child > p {
   margin: 8px 0 0;
   color: #839087;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .heading-actions {
@@ -499,7 +499,7 @@
   min-height: 35px;
   padding: 0 11px;
   color: #68766d;
-  font-size: 10px;
+  font-size: 12px;
   background: #fff;
   border: 1px solid #e7ece8;
   border-radius: 7px;
@@ -518,7 +518,7 @@
   justify-content: center;
   gap: 7px;
   padding: 0 13px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   border-radius: 7px;
@@ -623,7 +623,7 @@
   display: block;
   overflow: hidden;
   color: #69766e;
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -638,7 +638,7 @@
 .stat-value-line > strong {
   color: #24372b;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 27px;
+  font-size: 29px;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -1px;
@@ -649,7 +649,7 @@
   align-items: center;
   gap: 2px;
   color: #33895a;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -662,7 +662,7 @@
 
 .stat-caption {
   color: #9aa49d;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .content-grid {
@@ -687,7 +687,7 @@
 .section-kicker {
   margin-bottom: 6px;
   color: #8b9990;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
 }
 
@@ -696,7 +696,7 @@
   margin: 0;
   color: #293a30;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.35px;
 }
@@ -705,14 +705,14 @@
 .table-toolbar p {
   margin: 5px 0 0;
   color: #929d95;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .select-chip {
   min-height: 29px;
   gap: 6px;
   padding: 0 8px;
-  font-size: 9px;
+  font-size: 11px;
   background: #fff;
   cursor: pointer;
 }
@@ -727,14 +727,14 @@
 .chart-summary > strong {
   color: #26382d;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 24px;
+  font-size: 26px;
   letter-spacing: -0.8px;
 }
 
 .chart-summary > strong small {
   color: #859188;
   font-family: 'DM Sans', sans-serif;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -745,7 +745,7 @@
   gap: 1px;
   padding: 3px 5px;
   color: #268150;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   background: #eef7f0;
   border-radius: 4px;
@@ -753,7 +753,7 @@
 
 .summary-caption {
   color: #9ba59e;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .chart-wrap {
@@ -769,7 +769,7 @@
   justify-content: space-between;
   padding: 0 0 19px;
   color: #a4ada6;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .chart-area {
@@ -827,7 +827,7 @@
   left: 50%;
   padding: 3px 5px;
   color: #fff;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   background: #246d45;
   border-radius: 4px;
@@ -837,7 +837,7 @@
 .chart-column > small {
   height: 13px;
   color: #939e96;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .chart-legend {
@@ -846,7 +846,7 @@
   justify-content: space-between;
   padding-top: 3px;
   color: #849087;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .chart-legend > span:first-child {
@@ -907,14 +907,14 @@
 .donut-center strong {
   color: #293a30;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 23px;
+  font-size: 25px;
   line-height: 1.1;
 }
 
 .donut-center span,
 .donut-note {
   color: #929d95;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .donut-note {
@@ -949,7 +949,7 @@
 .status-legend > div {
   justify-content: space-between;
   color: #65736a;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .status-legend > div > span {
@@ -958,13 +958,13 @@
 
 .status-legend strong {
   color: #45544a;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .status-legend strong small {
   margin-left: 5px;
   color: #99a39c;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 500;
 }
 
@@ -993,7 +993,7 @@
   gap: 6px;
   padding: 0;
   color: #218653;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   text-decoration: none;
   background: transparent;
@@ -1048,7 +1048,7 @@ thead {
 th {
   padding: 9px 12px;
   color: #9aa59d;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.65px;
 }
@@ -1066,7 +1066,7 @@ td:last-child {
 td {
   padding: 10px 12px;
   color: #68766d;
-  font-size: 9px;
+  font-size: 11px;
   border-top: 1px solid #f0f3f0;
 }
 
@@ -1081,7 +1081,7 @@ tbody tr:hover {
 td > strong {
   display: block;
   color: #44544a;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1089,7 +1089,7 @@ td > small {
   display: block;
   margin-top: 4px;
   color: #9aa49d;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 td > small span {
@@ -1103,7 +1103,7 @@ td > small span {
   align-items: center;
   gap: 5px;
   padding: 4px 7px;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   border-radius: 5px;
 }
@@ -1224,7 +1224,7 @@ td > small span {
 .campus-info strong {
   overflow: hidden;
   color: #4a594f;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1232,7 +1232,7 @@ td > small span {
 
 .campus-info small {
   color: #9aa49d;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .campus-capacity {
@@ -1242,7 +1242,7 @@ td > small span {
 .capacity-label {
   display: block;
   margin-bottom: 5px;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   text-align: right;
 }
@@ -1324,13 +1324,13 @@ td > small span {
 
 .route-copy strong {
   color: #385642;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .route-copy span {
   color: #89978d;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .route-avatars {
@@ -1345,7 +1345,7 @@ td > small span {
   margin-left: -6px;
   place-items: center;
   color: #54705b;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   background: #e6f1e8;
   border: 2px solid #f4f9f5;
@@ -1363,7 +1363,7 @@ td > small span {
   gap: 6px;
   padding: 7px 8px;
   color: #26824e;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   background: transparent;
   border: 0;
@@ -1375,7 +1375,7 @@ td > small span {
   justify-content: space-between;
   margin-top: 18px;
   color: #9ba59e;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .page-footer > span:first-child {
@@ -1428,7 +1428,7 @@ td > small span {
   gap: 9px;
   padding: 0 12px;
   color: #315b3d;
-  font-size: 11px;
+  font-size: 13px;
   background: #fff;
   border: 1px solid #dcebe0;
   border-radius: 9px;
@@ -1518,13 +1518,13 @@ td > small span {
   margin: 0;
   color: #293a30;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .modal-header p {
   margin: 4px 0 0;
   color: #8a968e;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .modal-card form {
@@ -1536,7 +1536,7 @@ td > small span {
   display: grid;
   gap: 7px;
   color: #4f5e54;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1547,7 +1547,7 @@ td > small span {
   min-height: 38px;
   padding: 9px 10px;
   color: #435148;
-  font-size: 10px;
+  font-size: 12px;
   background: #fff;
   border: 1px solid #e3eae4;
   border-radius: 7px;
@@ -1577,6 +1577,18 @@ td > small span {
   border-top: 1px solid #eff2ef;
 }
 
+.confirmation-danger {
+  color: #fff;
+  background: #a14842;
+  border-color: #a14842;
+  box-shadow: 0 3px 8px #a1484220;
+}
+
+.confirmation-danger:hover {
+  background: #873a35;
+  border-color: #873a35;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: 125px 1fr;
@@ -1587,12 +1599,12 @@ td > small span {
 
 .detail-grid > span {
   color: #8b978f;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .detail-grid > strong {
   color: #46554b;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1602,7 +1614,7 @@ td > small span {
   gap: 8px;
   padding: 10px;
   color: #748278;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
   background: #f5f8f5;
   border-radius: 7px;
@@ -1626,7 +1638,7 @@ td > small span {
 }
 
 .table-toolbar h2 {
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .table-controls {
@@ -1651,7 +1663,7 @@ td > small span {
   width: 100%;
   min-width: 0;
   color: #4b5a50;
-  font-size: 9px;
+  font-size: 11px;
   background: transparent;
   border: 0;
   outline: 0;
@@ -1665,7 +1677,7 @@ td > small span {
   height: 35px;
   padding: 0 8px;
   color: #65736a;
-  font-size: 9px;
+  font-size: 11px;
   background: #fff;
   border: 1px solid #e6ece7;
   border-radius: 7px;
@@ -1691,7 +1703,7 @@ td > small span {
   justify-content: space-between;
   padding: 13px 18px;
   color: #89958d;
-  font-size: 9px;
+  font-size: 11px;
   border-top: 1px solid #eff2ef;
 }
 
@@ -1727,6 +1739,33 @@ td > small span {
   border-color: #d9ebde;
 }
 
+.table-pagination .pagination-refresh {
+  display: inline-flex;
+  width: auto;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  color: #18794b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border-color: #d9ebde;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.table-pagination .pagination-refresh:hover {
+  background: #f2f8f3;
+  border-color: #bcdcc5;
+}
+
+.table-pagination .pagination-refresh:focus-visible {
+  outline: 3px solid #a5d8bd;
+  outline-offset: 2px;
+}
+
 .empty-state {
   display: grid;
   min-height: 155px;
@@ -1742,11 +1781,11 @@ td > small span {
 
 .empty-state strong {
   color: #59695e;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .empty-state span {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .section-intro,
@@ -1757,7 +1796,7 @@ td > small span {
   margin-bottom: 15px;
   padding: 13px 16px;
   color: #728177;
-  font-size: 10px;
+  font-size: 12px;
   background: #f0f7f2;
   border: 1px solid #e5efe7;
   border-radius: 9px;
@@ -1794,19 +1833,28 @@ td > small span {
 
 .assignment-top {
   justify-content: space-between;
+  gap: 12px;
+}
+
+.assignment-top-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
 }
 
 .assignment-id,
 .fleet-id {
   color: #909c93;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.4px;
 }
 
 .assignment-status {
   padding: 5px 8px;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .assignment-blue {
@@ -1824,11 +1872,25 @@ td > small span {
   background: #edf7ef;
 }
 
+.assignment-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #64736a;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.assignment-countdown-urgent {
+  color: #b94b42;
+}
+
 .assignment-card h2 {
   margin: 13px 0 12px;
   color: #314238;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   letter-spacing: -0.25px;
 }
 
@@ -1836,7 +1898,7 @@ td > small span {
   flex-wrap: wrap;
   gap: 17px;
   color: #758178;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .assignment-meta > span {
@@ -1857,12 +1919,12 @@ td > small span {
   justify-content: space-between;
   margin-bottom: 7px;
   color: #89958c;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .assignment-progress > div strong {
   color: #53665a;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .assignment-progress > i {
@@ -1900,12 +1962,12 @@ td > small span {
   align-items: center;
   gap: 6px;
   color: #78867d;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .assignment-bottom .secondary-button {
   min-height: 30px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .fleet-summary {
@@ -1929,19 +1991,19 @@ td > small span {
 
 .fleet-summary-card small {
   color: #849087;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .fleet-summary-card strong {
   color: #304137;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 20px;
+  font-size: 22px;
 }
 
 .fleet-summary-card strong span {
   color: #87938a;
   font-family: 'DM Sans', sans-serif;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -1984,7 +2046,7 @@ td > small span {
   margin: 3px 0 18px;
   color: #2d3f33;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .fleet-spec {
@@ -1993,7 +2055,7 @@ td > small span {
   gap: 10px;
   padding: 9px 0;
   color: #849087;
-  font-size: 9px;
+  font-size: 11px;
   border-top: 1px solid #f0f3f0;
 }
 
@@ -2030,18 +2092,18 @@ td > small span {
 
 .history-callout strong {
   color: #42634c;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .history-callout p {
   margin: 0;
   color: #819087;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .history-range {
   min-height: 32px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .history-timeline {
@@ -2085,13 +2147,13 @@ td > small span {
 
 .history-entry-copy strong {
   color: #49584e;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .history-entry-copy small,
 .history-time {
   color: #929d95;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .history-entry-copy small span {
@@ -2113,7 +2175,7 @@ td > small span {
   justify-content: center;
   gap: 10px;
   color: #65756a;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .loading-spinner {
@@ -2159,8 +2221,18 @@ td > small span {
 }
 
 .login-brand .brand-mark {
-  color: #1c5131;
-  background: #e0f2e4;
+  display: flex;
+  width: 42px;
+  height: 44px;
+  flex: 0 0 auto;
+  background: transparent;
+}
+
+.login-brand .brand-logo {
+  width: auto;
+  height: 44px;
+  max-width: 42px;
+  object-fit: contain;
 }
 
 .login-brand .brand-copy strong,
@@ -2173,7 +2245,7 @@ td > small span {
 }
 
 .login-brand .brand-copy small {
-  opacity: 0.64;
+  opacity: 0.72;
 }
 
 .login-message {
@@ -2189,7 +2261,7 @@ td > small span {
   align-items: center;
   gap: 7px;
   color: #a8d5b3;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.3px;
 }
@@ -2198,7 +2270,7 @@ td > small span {
   margin: 22px 0 13px;
   color: #fff;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: clamp(34px, 4.2vw, 52px);
+  font-size: clamp(36px, 4.2vw, 54px);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -2px;
@@ -2212,7 +2284,7 @@ td > small span {
   max-width: 390px;
   margin: 0 0 30px;
   color: #d0e0d4;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.8;
 }
 
@@ -2242,13 +2314,13 @@ td > small span {
 
 .login-feature strong {
   color: #f1f8f2;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .login-feature small {
   color: #c0d5c6;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .login-campus-caption {
@@ -2258,7 +2330,7 @@ td > small span {
   align-items: center;
   gap: 8px;
   color: #c3d9ca;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 1px;
 }
@@ -2292,7 +2364,7 @@ td > small span {
 
 .login-form-kicker {
   color: #26804c;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.1px;
 }
@@ -2301,7 +2373,7 @@ td > small span {
   margin: 10px 0 6px;
   color: #25382c;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
   letter-spacing: -1px;
 }
@@ -2309,7 +2381,7 @@ td > small span {
 .login-subtitle {
   margin: 0;
   color: #87938a;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .login-form {
@@ -2322,7 +2394,7 @@ td > small span {
   display: grid;
   gap: 7px;
   color: #4b5b50;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2331,7 +2403,7 @@ td > small span {
   min-height: 43px;
   padding: 10px 12px;
   color: #405047;
-  font-size: 11px;
+  font-size: 13px;
   background: #fff;
   border: 1px solid #e2e9e3;
   border-radius: 7px;
@@ -2345,7 +2417,7 @@ td > small span {
   min-height: 43px;
   justify-content: center;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .login-submit svg {
@@ -2361,7 +2433,7 @@ td > small span {
   margin-top: 15px;
   padding: 10px 11px;
   color: #a34840;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
   background: #fff2f0;
   border: 1px solid #f5d8d5;
@@ -2386,7 +2458,7 @@ td > small span {
 .login-campus-art figcaption {
   padding: 8px 11px;
   color: #52705a;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   text-align: center;
   background: #f7fbf7;
@@ -2401,7 +2473,7 @@ td > small span {
 .login-footer {
   margin-top: 27px;
   color: #a1aaa3;
-  font-size: 8px;
+  font-size: 10px;
   text-align: center;
 }
 
@@ -2417,7 +2489,7 @@ td > small span {
   margin: 0 0 14px;
   padding: 10px 12px;
   color: #9e4c43;
-  font-size: 10px;
+  font-size: 12px;
   background: #fff2f0;
   border: 1px solid #f3d7d3;
   border-radius: 8px;
@@ -2455,7 +2527,7 @@ td > small span {
   margin: 0;
   color: #2b3c31;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   letter-spacing: -0.3px;
 }
 
@@ -2463,7 +2535,7 @@ td > small span {
 .driver-home-card p {
   margin: 5px 0 0;
   color: #8a968e;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .dashboard-shortcuts {
@@ -2500,12 +2572,12 @@ td > small span {
 
 .dashboard-shortcuts strong {
   color: #435349;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .dashboard-shortcuts small {
   color: #89968d;
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.4;
 }
 
@@ -2537,7 +2609,7 @@ td > small span {
   min-height: 27px;
   padding: 0 9px;
   color: #398252;
-  font-size: 9px;
+  font-size: 11px;
   background: #f1f8f3;
   border: 1px solid #dfede2;
   border-radius: 6px;
@@ -2549,7 +2621,7 @@ td > small span {
   align-items: center;
   gap: 4px;
   color: #398252;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   text-decoration: none;
   background: transparent;
@@ -2608,7 +2680,7 @@ td > small span {
   margin: 0;
   color: #293a30;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2640,7 +2712,7 @@ td > small span {
 .attachment-preview-error {
   margin: 24px;
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
@@ -2652,39 +2724,98 @@ td > small span {
 
 .assignment-stops {
   display: grid;
-  gap: 8px;
+  gap: 9px;
   margin-top: 14px;
 }
 
-.assignment-stops > div {
+.assignment-stop {
   display: grid;
-  grid-template-columns: 21px 1fr auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   align-items: center;
-  gap: 7px;
+  gap: 5px 9px;
+  min-width: 0;
+  padding: 10px 11px;
   color: #65736a;
-  font-size: 9px;
+  font-size: 11px;
+  background: #fbfcfb;
+  border: 1px solid #e8eee9;
+  border-radius: 10px;
 }
 
-.assignment-stops > div > span {
+.assignment-stop-number {
   display: grid;
-  width: 19px;
-  height: 19px;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  width: 24px;
+  height: 24px;
   place-items: center;
   color: #3e8052;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
-  background: #eef7f0;
-  border-radius: 50%;
+  background: #eaf5ed;
+  border-radius: 7px;
 }
 
-.assignment-stops > div > strong {
-  font-size: 9px;
+.assignment-stop-heading {
+  display: flex;
+  min-width: 0;
+  grid-column: 2 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assignment-stop-heading > strong {
+  overflow: hidden;
+  color: #34443a;
+  font-size: 13px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.assignment-stops > div > small {
-  color: #929d95;
-  font-size: 8px;
+.assignment-stop-status {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  color: #a97936;
+  font-size: 10px;
+  font-weight: 600;
+  background: #fff5e7;
+  border-radius: 20px;
+}
+
+.assignment-stop-status-complete {
+  color: #328451;
+  background: #e5f5e9;
+}
+
+.assignment-stop > small {
+  grid-column: 2;
+  color: #89958c;
+  font-size: 11px;
+}
+
+.assignment-stop-action {
+  display: inline-flex;
+  min-height: 29px;
+  grid-column: 3;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  color: #398252;
+  font-size: 11px;
+  white-space: nowrap;
+  background: #edf7f0;
+  border: 1px solid #e0eee4;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.assignment-stop-action:hover {
+  background: #e4f2e8;
+  text-decoration: none;
 }
 
 .assignment-bottom {
@@ -2695,7 +2826,7 @@ td > small span {
   min-height: 27px;
   padding: 0 8px;
   color: #317b49;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   background: #eff7f1;
   border: 1px solid #dfede2;
@@ -2721,7 +2852,7 @@ td > small span {
 .report-checkbox-list legend {
   padding: 0 4px;
   color: #526157;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2748,14 +2879,14 @@ td > small span {
 
 .report-checkbox-list > label strong {
   color: #4b5b50;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .report-checkbox-list > label small,
 .report-checkbox-list > p {
   margin: 0;
   color: #8c988f;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .camera-capture {
@@ -2763,9 +2894,33 @@ td > small span {
   gap: 8px;
 }
 
+.assignment-route-map {
+  margin-top: 16px;
+  scroll-margin-top: 24px;
+}
+
+.assignment-route-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.assignment-route-heading strong {
+  color: #314238;
+  font-size: 13px;
+}
+
+.assignment-route-heading span {
+  color: #78867d;
+  font-size: 10px;
+  text-align: right;
+}
+
 .camera-capture > strong {
   color: #4f5e54;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -2795,7 +2950,7 @@ td > small span {
 .camera-error {
   margin: 0;
   color: #b84d44;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -2806,7 +2961,7 @@ td > small span {
 .field-help {
   margin-top: -3px;
   color: #8a968d;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 400;
   line-height: 1.5;
 }
@@ -2817,7 +2972,7 @@ td > small span {
   gap: 8px;
   padding: 10px;
   color: #587260;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
   background: #f0f7f2;
   border-radius: 7px;
@@ -2853,17 +3008,17 @@ td > small span {
 
 .map-summary strong {
   color: #48584d;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .map-summary small {
   color: #8d9991;
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .map-summary > div:last-child {
   color: #748279;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .map-status-dot {
@@ -2905,7 +3060,7 @@ td > small span {
   gap: 6px;
   padding: 7px 9px;
   color: #718078;
-  font-size: 9px;
+  font-size: 11px;
   background: #fff;
   border: 1px solid #e7eee8;
   border-radius: 6px;
@@ -2924,11 +3079,10 @@ td > small span {
   color: #4a5a4f;
 }
 
-.map-attribution-note a {
+.map-route-label {
   margin-left: 5px;
   color: #218653;
   font-weight: 700;
-  text-decoration: none;
 }
 
 .map-marker-wrapper {
@@ -2977,12 +3131,12 @@ td > small span {
   gap: 5px;
   color: #728077;
   font-family: 'DM Sans', sans-serif;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .map-popup strong {
   color: #37483d;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .map-popup a {
@@ -2998,7 +3152,7 @@ td > small span {
   gap: 16px;
   padding: 11px 14px;
   color: #68766d;
-  font-size: 9px;
+  font-size: 11px;
   background: #fff;
   border-top: 1px solid #e8eee9;
 }
@@ -3026,7 +3180,7 @@ td > small span {
 .map-route-error {
   padding: 9px 13px;
   color: #8a6625;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
   background: #fff8e7;
   border-top: 1px solid #f1e4c4;
@@ -3047,7 +3201,7 @@ td > small span {
 .map-data-note {
   margin: 9px 0 0;
   color: #8a968e;
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.6;
 }
 
@@ -3071,6 +3225,19 @@ td > small span {
     align-items: center;
     gap: 9px;
     margin-bottom: 42px;
+  }
+
+  .login-mobile-brand .brand-mark {
+    display: flex;
+    width: 38px;
+    height: 40px;
+    flex: 0 0 auto;
+  }
+
+  .login-mobile-brand .brand-logo {
+    width: auto;
+    height: 40px;
+    max-width: 38px;
   }
 
   .login-form-wrap {
@@ -3110,12 +3277,18 @@ td > small span {
     width: 100%;
   }
 
-  .assignment-stops > div {
-    grid-template-columns: 21px 1fr;
+  .assignment-stop {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: 5px 7px;
+    padding: 9px;
   }
 
-  .assignment-stops > div > small {
-    grid-column: 2;
+  .assignment-stop-heading > strong {
+    font-size: 12px;
+  }
+
+  .assignment-stop-action {
+    padding: 0 7px;
   }
 
   .campus-map {
@@ -3164,7 +3337,7 @@ td > small span {
   }
 
   .stat-change {
-    font-size: 8px;
+    font-size: 10px;
   }
 }
 
@@ -3401,7 +3574,7 @@ td > small span {
   }
 
   .stat-value-line > strong {
-    font-size: 24px;
+    font-size: 26px;
   }
 
   .stat-change {
@@ -3409,22 +3582,22 @@ td > small span {
   }
 
   .page-heading h1 {
-    font-size: 28px;
+    font-size: 30px;
   }
 
   .eyebrow {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .date-chip {
     gap: 5px;
     padding: 0 7px;
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .heading-actions .primary-button {
     padding: 0 9px;
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .panel {
@@ -3444,7 +3617,7 @@ td > small span {
   }
 
   .route-copy span {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .route-banner {
@@ -3457,7 +3630,7 @@ td > small span {
   }
 
   .route-banner > button {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .page-footer {
@@ -3654,7 +3827,7 @@ td > small span {
 }
 
 .page-heading-dashboard h1 {
-  font-size: clamp(26px, 2.6vw, 32px);
+  font-size: clamp(28px, 2.6vw, 34px);
 }
 
 .stats-grid {
@@ -3751,7 +3924,11 @@ tbody tr:hover {
 
 .brand-mark {
   overflow: hidden;
-  background: #fff;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .brand-logo {
@@ -3772,17 +3949,13 @@ tbody tr:hover {
 }
 
 .login-brand .brand-mark {
-  width: 43px;
-  height: 43px;
-  padding: 2px;
-  border-radius: 9px;
+  width: auto;
+  height: auto;
 }
 
 .login-mobile-brand .brand-mark {
-  width: 41px;
-  height: 41px;
-  padding: 2px;
-  border-radius: 9px;
+  width: auto;
+  height: auto;
 }
 
 .login-campus-art img {
@@ -3805,7 +3978,7 @@ tbody tr:hover {
   margin: 16px auto 0;
   padding: 4px;
   color: #18764a;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   background: transparent;
   border: 0;
@@ -3820,7 +3993,7 @@ tbody tr:hover {
   margin-top: 15px;
   padding: 10px 11px;
   color: #236a42;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
   background: #eff8f0;
   border: 1px solid #d6ecd9;
@@ -3848,7 +4021,7 @@ tbody tr:hover {
 .account-summary strong,
 .help-contact strong {
   color: #31443a;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .account-summary p,
@@ -3856,7 +4029,7 @@ tbody tr:hover {
 .help-contact p {
   margin: 5px 0 0;
   color: #7a8a80;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
 }
 
@@ -3868,7 +4041,7 @@ tbody tr:hover {
 .user-role-select {
   min-height: 34px;
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .user-role-select:disabled {
@@ -3879,7 +4052,7 @@ tbody tr:hover {
 .user-status {
   display: inline-flex;
   padding: 5px 8px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   border-radius: 20px;
 }
@@ -3908,7 +4081,7 @@ tbody tr:hover {
 .user-reject-button {
   padding: 7px 9px;
   color: #a14842;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   background: #fff;
   border: 1px solid #f0d7d4;
@@ -3939,19 +4112,19 @@ tbody tr:hover {
 .profile-settings-avatar {
   width: 48px;
   height: 48px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .profile-settings-heading h2 {
   margin: 0;
   color: #304139;
-  font-size: 16px;
+  font-size: 18px;
 }
 
 .profile-settings-heading p {
   margin: 5px 0 0;
   color: #87938a;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .settings-form {
@@ -3965,7 +4138,7 @@ tbody tr:hover {
   display: grid;
   gap: 7px;
   color: #536359;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -3974,7 +4147,7 @@ tbody tr:hover {
   min-height: 40px;
   padding: 9px 11px;
   color: #405047;
-  font-size: 11px;
+  font-size: 13px;
   border: 1px solid #e2e9e3;
   border-radius: 7px;
 }
@@ -3994,12 +4167,12 @@ tbody tr:hover {
 
 .settings-divider strong {
   color: #31443a;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .settings-divider span {
   color: #87938a;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .settings-form > .primary-button {
@@ -4014,7 +4187,7 @@ tbody tr:hover {
 .help-intro h2 {
   margin: 0;
   color: #31443a;
-  font-size: 16px;
+  font-size: 18px;
 }
 
 .help-card-grid {
@@ -4033,13 +4206,13 @@ tbody tr:hover {
 .help-card h3 {
   margin: 12px 0 6px;
   color: #31443a;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .help-card p {
   margin: 0;
   color: #7a8a80;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.75;
 }
 
@@ -4061,5 +4234,421 @@ tbody tr:hover {
 
   .profile-settings {
     padding: 18px;
+  }
+}
+
+.brand {
+  gap: 12px;
+  margin-left: 4px;
+}
+
+.brand-mark {
+  display: flex;
+  width: auto;
+  height: auto;
+  flex: 0 0 auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.brand-logo {
+  width: auto;
+  height: 48px;
+  max-width: 54px;
+  object-fit: contain;
+  object-position: center;
+}
+
+.brand-copy small {
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.nav-item {
+  min-height: 45px;
+  font-size: 15px;
+}
+
+.workspace-label {
+  font-size: 12px;
+}
+
+.breadcrumb {
+  font-size: 14px;
+}
+
+.campus-status,
+.top-profile > span:nth-child(2) {
+  font-size: 13px;
+}
+
+.push-button,
+.primary-button,
+.secondary-button {
+  font-size: 13px;
+}
+
+.page-content {
+  padding-top: 32px;
+}
+
+.page-heading > div:first-child > p {
+  max-width: 720px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.panel-heading p,
+.table-toolbar p {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+th {
+  font-size: 11px;
+}
+
+td {
+  font-size: 12px;
+}
+
+.profile-copy strong {
+  font-size: 13px;
+}
+
+.profile-copy small {
+  font-size: 12px;
+}
+
+.avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.profile-settings {
+  padding: 28px;
+  background: linear-gradient(145deg, #fff 0%, #fbfdfb 100%);
+}
+
+.profile-settings-heading {
+  align-items: flex-start;
+  gap: 18px;
+  padding-bottom: 24px;
+}
+
+.profile-photo-control {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: center;
+  gap: 7px;
+}
+
+.profile-photo-button {
+  position: relative;
+  display: grid;
+  width: 82px;
+  height: 82px;
+  padding: 0;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.profile-photo-button:focus-visible {
+  outline: 3px solid #a5d8bd;
+  outline-offset: 3px;
+}
+
+.profile-settings-avatar {
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  font-size: 23px;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px #dce9df, 0 5px 14px #234d321c;
+}
+
+.profile-photo-edit {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  color: #fff;
+  background: #18764a;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+
+.profile-photo-hint {
+  color: #77877c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.profile-identity {
+  min-width: 0;
+  flex: 1;
+  padding-top: 8px;
+}
+
+.profile-settings-heading h2 {
+  font-size: 21px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.profile-settings-heading p {
+  font-size: 14px;
+}
+
+.profile-photo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.profile-photo-actions > span {
+  max-width: 100%;
+  overflow: hidden;
+  color: #77877c;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-photo-error {
+  margin: 9px 0 0 !important;
+  color: #a14842 !important;
+  font-size: 13px !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.settings-form {
+  gap: 17px;
+}
+
+.settings-form label {
+  font-size: 14px;
+}
+
+.settings-form input {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.settings-divider strong {
+  font-size: 15px;
+}
+
+.settings-divider span {
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .page-content {
+    padding-top: 22px;
+  }
+
+  .profile-settings {
+    padding: 20px;
+  }
+
+  .profile-settings-heading {
+    gap: 14px;
+  }
+
+  .profile-photo-button {
+    width: 72px;
+    height: 72px;
+  }
+
+  .profile-settings-avatar {
+    width: 66px;
+    height: 66px;
+  }
+}
+
+@media (max-width: 520px) {
+  .profile-settings-heading {
+    align-items: center;
+  }
+
+  .profile-identity {
+    padding-top: 0;
+  }
+
+  .profile-photo-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.assignment-summary-list {
+  display: grid;
+  gap: 10px;
+}
+
+.assignment-summary-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 15px;
+  padding: 16px 18px;
+  color: #536158;
+  text-align: left;
+  border: 1px solid #e6ece7;
+  cursor: pointer;
+}
+
+.assignment-summary-card:hover {
+  border-color: #b7d8c0;
+  box-shadow: 0 5px 16px #254b310c;
+}
+
+.assignment-summary-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+
+.assignment-summary-main strong {
+  overflow: hidden;
+  color: #314238;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assignment-summary-main > span:last-child {
+  color: #849087;
+  font-size: 11px;
+}
+
+.assignment-detail-view {
+  display: grid;
+  gap: 10px;
+}
+
+.assignment-back-button {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  color: #577162;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid #e3ebe5;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.fleet-admin {
+  display: grid;
+  gap: 14px;
+}
+
+.fleet-toolbar {
+  margin-bottom: 0;
+}
+
+.fleet-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.danger-button {
+  padding: 9px 12px;
+  color: #a14842;
+  font-size: 12px;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid #f0d7d4;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: #fff4f2;
+}
+
+.danger-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.status-dihapus {
+  color: #68756c;
+  background: #eef1ee;
+}
+
+.danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid #f0dedc;
+}
+
+.danger-zone > div {
+  display: grid;
+  gap: 5px;
+}
+
+.danger-zone strong {
+  color: #8d403a;
+  font-size: 13px;
+}
+
+.danger-zone span {
+  color: #87938a;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .assignment-summary-card {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .assignment-summary-card > svg {
+    margin-left: auto;
+  }
+
+  .assignment-summary-main {
+    flex-basis: calc(100% - 35px);
+  }
+
+  .danger-zone {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
