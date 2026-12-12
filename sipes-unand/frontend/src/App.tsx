@@ -64,6 +64,7 @@ type Disposal = {
   jumlah_kantong_dibuang: number
   url_foto_bukti_tpa: string
   status_verifikasi: string
+  catatan_verifikasi: string | null
   waktu_buang: string
   penugasan: ApiAssignment
 }
@@ -124,6 +125,28 @@ function displayReport(report: ApiReport): Report {
   }
 }
 
+function resolveAssignmentDisposal(
+  assignment: ApiAssignment,
+  locations: OfficialDisposal[],
+  fallback: OfficialDisposal | null,
+): OfficialDisposal | null {
+  const configuredLocation = locations.find((location) => location.id === assignment.id_lokasi_tpa_target)
+    || locations.find((location) => location.name === assignment.nama_lokasi_tpa_target
+      && location.latitude === assignment.koordinat_lat_tpa_target
+      && location.longitude === assignment.koordinat_long_tpa_target)
+  if (assignment.koordinat_lat_tpa_target !== null && assignment.koordinat_long_tpa_target !== null) {
+    return {
+      id: assignment.id_lokasi_tpa_target || configuredLocation?.id || 'assignment-target',
+      name: assignment.nama_lokasi_tpa_target,
+      address: configuredLocation?.address || null,
+      latitude: assignment.koordinat_lat_tpa_target,
+      longitude: assignment.koordinat_long_tpa_target,
+      radiusMeters: assignment.radius_geofence_tpa_target ?? configuredLocation?.radiusMeters ?? fallback?.radiusMeters ?? 100,
+    }
+  }
+  return configuredLocation || fallback
+}
+
 function vapidKeyToBytes(key: string) {
   const padding = '='.repeat((4 - key.length % 4) % 4)
   const base64 = (key + padding).replace(/-/g, '+').replace(/_/g, '/')
@@ -143,6 +166,7 @@ function App() {
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([])
   const [disposals, setDisposals] = useState<Disposal[]>([])
   const [officialDisposal, setOfficialDisposal] = useState<OfficialDisposal | null>(null)
+  const [disposalLocations, setDisposalLocations] = useState<OfficialDisposal[]>([])
   const [stats, setStats] = useState<DashboardStats>({ totalReports: 0, waiting: 0, assigned: 0, completed: 0, activeTasks: 0, verifiedDisposals: 0 })
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('Semua status')
@@ -204,7 +228,7 @@ function App() {
       apiRequest<{ buildings: Building[] }>('/api/gedung', token),
       apiRequest<{ assignments: ApiAssignment[] }>('/api/penugasan', token),
       apiRequest<{ disposals: Disposal[] }>('/api/riwayat', token),
-      apiRequest<{ officialDisposal: OfficialDisposal | null }>('/api/config', token),
+      apiRequest<{ officialDisposal: OfficialDisposal | null; disposalLocations: OfficialDisposal[] }>('/api/config', token),
       optionalFleetRequest,
       optionalUsersRequest,
     ]).then(([dashboard, reportResult, buildingResult, assignmentResult, historyResult, configResult, fleetResult, userResult]) => {
@@ -215,6 +239,7 @@ function App() {
       setAssignments(assignmentResult.assignments)
       setDisposals(historyResult.disposals)
       setOfficialDisposal(configResult.officialDisposal)
+      setDisposalLocations(configResult.disposalLocations)
       setVehicles(fleetResult.vehicles)
       setManagedUsers(userResult.users)
     }).catch((cause: Error) => {
@@ -391,6 +416,7 @@ function App() {
     setManagedUsers([])
     setDisposals([])
     setOfficialDisposal(null)
+    setDisposalLocations([])
     setDriverPosition(null)
     setFocusedAssignmentId(null)
     setPushStatus('loading')
@@ -423,14 +449,18 @@ function App() {
 
   async function saveReport(form: FormData) {
     if (!token) return
+    if (!reportPhoto) {
+      setModalError('Foto kondisi sampah wajib diambil sebelum laporan dikirim.')
+      return
+    }
     try {
-      if (reportPhoto) form.set('lampiran', reportPhoto)
-      await apiRequest('/api/laporan', token, { method: 'POST', body: form })
+      form.set('lampiran', reportPhoto)
+      const result = await apiRequest<{ assignmentWarning: string | null }>('/api/laporan', token, { method: 'POST', body: form })
       setModal(null)
       setReportPhoto(null)
       setModalError('')
       setActivePage('Laporan sampah')
-      notify('Laporan berhasil disimpan.')
+      notify(result.assignmentWarning || 'Laporan berhasil disimpan.')
       refresh()
     } catch (cause) {
       setModalError((cause as Error).message)
@@ -558,6 +588,16 @@ function App() {
     }
   }
 
+  async function rejectDisposal(disposalId: string, note: string) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest(`/api/pembuangan/${encodeURIComponent(disposalId)}/verifikasi`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'Ditolak', catatan: note }),
+    })
+    notify('Bukti ditolak. Sopir dapat memperbarui bukti pembuangan.')
+    refresh()
+  }
+
   async function saveProfile(details: { name: string; phone: string; currentPassword: string; newPassword: string }) {
     if (!token) return
     try {
@@ -646,7 +686,7 @@ function App() {
     signOut()
   }
 
-  if (sessionLoading) return <div className="session-loading"><span className="loading-spinner" />Memeriksa sesi SIPES...</div>
+  if (sessionLoading) return <div className="session-loading"><span className="loading-spinner" />Memeriksa sesi SIPS...</div>
   if (!user || !token) return <LoginPage onLogin={acceptLogin} initialError={error} />
 
   const roleName = user.role === 'admin' ? 'Administrator' : user.role === 'sopir_bentor' ? 'Sopir bentor' : 'Petugas gedung'
@@ -659,13 +699,17 @@ function App() {
       status_laporan: report.status,
     })),
   }))
+  const proofAssignmentData = assignments.find((assignment) => assignment.id_penugasan === proofAssignment)
+  const proofDisposal = proofAssignmentData
+    ? resolveAssignmentDisposal(proofAssignmentData, disposalLocations, officialDisposal)
+    : null
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActivePage('Ringkasan') }}>
           <span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span>
-          <span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span>
+          <span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span>
         </a>
         <div className="workspace-label">MENU UTAMA</div>
         <nav className="main-nav" aria-label="Navigasi utama">
@@ -714,7 +758,7 @@ function App() {
         </header>
         <div className="page-content">
           <section className={`page-heading ${activePage === 'Ringkasan' ? 'page-heading-dashboard' : ''}`}>
-            <div><div className="eyebrow"><span className="eyebrow-line" /> SIPES UNAND <span className="eyebrow-dot">/</span> {roleName.toUpperCase()}</div>
+            <div><div className="eyebrow"><span className="eyebrow-line" /> SIPS UNAND <span className="eyebrow-dot">/</span> {roleName.toUpperCase()}</div>
               <h1>{activePage === 'Ringkasan' ? <>Pengelolaan kampus,<br className="title-break" /> <span>lebih terpantau.</span></> : activePage === 'Peta kampus' ? <>Peta operasional<br /><span>kampus Unand.</span></> : activePage}</h1>
               <p>{activePage === 'Ringkasan' ? `Selamat datang, ${user.name}. ${user.role === 'sopir_bentor' ? 'Lihat dan selesaikan tugas pengangkutan Anda.' : 'Berikut pembaruan operasional kampus.'}` : pageDescription(activePage)}</p>
             </div>
@@ -731,6 +775,7 @@ function App() {
             assignments={assignments}
             buildings={mapBuildings}
             officialDisposal={officialDisposal}
+            disposalLocations={disposalLocations}
             driverPosition={driverPosition}
             focusedAssignmentId={focusedAssignmentId}
             onSelectAssignment={setFocusedAssignmentId}
@@ -768,13 +813,13 @@ function App() {
               dangerous: true,
             })}
           />}
-          {activePage === 'Peta kampus' && <MapPage buildings={mapBuildings} officialDisposal={officialDisposal} />}
+          {activePage === 'Peta kampus' && <MapPage buildings={mapBuildings} disposalLocations={disposalLocations} />}
           {activePage === 'Riwayat' && <HistoryPage user={user} disposals={disposals} reports={reports.filter((report) => report.status === 'Selesai')} onVerify={(id) => requestConfirmation({
             title: 'Verifikasi bukti pembuangan?',
             description: 'Status bukti ini akan ditandai terverifikasi.',
             confirmLabel: 'Verifikasi',
             action: () => verifyDisposal(id),
-          })} onOpenAttachment={(preview) => setAttachmentPreview(preview)} />}
+          })} onReject={(id, note) => rejectDisposal(id, note)} onOpenAttachment={(preview) => setAttachmentPreview(preview)} />}
           {activePage === 'Pengguna' && user.role === 'admin' && <UsersPage users={managedUsers} currentUserId={user.id} onSave={saveManagedUser} onDelete={(id) => requestConfirmation({
             title: 'Hapus akun pengguna?',
             description: 'Identitas akun akan dianonimkan, akses dinonaktifkan, dan data laporan maupun riwayat operasional tetap disimpan.',
@@ -784,7 +829,7 @@ function App() {
           })} onUpdateAccess={(id, role, status) => requestConfirmation({
             title: status === 'aktif' ? 'Setujui pengguna?' : 'Tolak pendaftaran pengguna?',
             description: status === 'aktif'
-              ? 'Pengguna akan diberi akses SIPES dengan peran yang dipilih.'
+              ? 'Pengguna akan diberi akses SIPS dengan peran yang dipilih.'
               : 'Pendaftaran pengguna akan ditolak dan akses tidak diberikan.',
             confirmLabel: status === 'aktif' ? 'Setujui pengguna' : 'Tolak pendaftaran',
             action: () => updateUserAccess(id, role, status),
@@ -797,14 +842,14 @@ function App() {
             action: () => saveProfile(details),
           })} onUploadPhoto={uploadProfilePhoto} />}
           {activePage === 'Pusat bantuan' && <HelpPage />}
-          <footer className="page-footer"><span><span className="footer-leaf"><Leaf size={13} /></span> SIPES UNAND <span className="footer-separator">·</span> Mendukung Green Campus</span><span>Terhubung ke database lokal <span className="footer-live-dot" /> <strong>Aktif</strong></span></footer>
+          <footer className="page-footer"><span><span className="footer-leaf"><Leaf size={13} /></span> SIPS UNAND <span className="footer-separator">·</span> Mendukung Green Campus</span><span>Terhubung ke database lokal <span className="footer-live-dot" /> <strong>Aktif</strong></span></footer>
         </div>
       </main>
 
       {notice && <div className="toast"><CheckCircle2 size={18} />{notice}<button aria-label="Tutup" onClick={() => setNotice('')}><X size={15} /></button></div>}
       {modal === 'report' && <ReportModal buildings={buildings} photo={reportPhoto} onPhotoChange={setReportPhoto} error={modalError} onClose={() => { setModal(null); setReportPhoto(null); setModalError('') }} onSubmit={submitReport} closeOnEscape={!confirmation} />}
       {modal === 'collection' && collectionDetail && <CollectionModal building={collectionDetail.building} photo={collectionPhoto} onPhotoChange={setCollectionPhoto} error={modalError} onClose={() => { setModal(null); setCollectionPhoto(null); setCollectionDetail(null); setModalError('') }} onSubmit={submitCollection} closeOnEscape={!confirmation} />}
-      {modal === 'proof' && <ProofModal photo={proofPhoto} officialDisposal={officialDisposal} onPhotoChange={setProofPhoto} error={modalError} onClose={() => { setModal(null); setProofPhoto(null); setModalError('') }} onSubmit={submitProof} closeOnEscape={!confirmation} />}
+      {modal === 'proof' && <ProofModal photo={proofPhoto} officialDisposal={proofDisposal} onPhotoChange={setProofPhoto} error={modalError} onClose={() => { setModal(null); setProofPhoto(null); setModalError('') }} onSubmit={submitProof} closeOnEscape={!confirmation} />}
       {confirmation && <ConfirmationModal confirmation={confirmation} onCancel={() => setConfirmation(null)} onConfirm={confirmPendingAction} />}
       {attachmentPreview && <AttachmentPreviewModal preview={attachmentPreview} onClose={() => setAttachmentPreview(null)} />}
     </div>
@@ -819,9 +864,9 @@ function pageDescription(page: Page) {
     Armada: 'Lihat kesiapan armada bentor.',
     'Peta kampus': 'Lihat sebaran gedung, TPS, dan kondisi laporan secara geografis.',
     Riwayat: 'Telusuri aktivitas pengangkutan dan verifikasi pembuangan.',
-    Pengguna: 'Tinjau pendaftaran dan atur hak akses pengguna SIPES.',
+    Pengguna: 'Tinjau pendaftaran dan atur hak akses pengguna SIPS.',
     'Profil saya': 'Perbarui informasi pribadi dan kata sandi akun Anda.',
-    'Pusat bantuan': 'Panduan singkat dan kontak bantuan SIPES UNAND.',
+    'Pusat bantuan': 'Panduan singkat dan kontak bantuan SIPS UNAND.',
   }
   return descriptions[page]
 }
@@ -888,14 +933,14 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
   }
 
   return <main className="login-screen">
-    <section className="login-brand-panel"><div className="login-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
+    <section className="login-brand-panel"><div className="login-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
       <div className="login-message"><span className="login-eyebrow"><Leaf size={14} /> GREEN CAMPUS INITIATIVE</span><h1>Kelola sampah.<br /><span>Jaga lingkungan.</span></h1><p>Platform terpadu untuk memantau proses pengumpulan, pengangkutan, hingga pembuangan akhir sampah kampus.</p>
         <div className="login-feature"><span><MapPin size={17} /></span><div><strong>Terpantau secara geografis</strong><small>Titik TPS dan operasional kampus dalam satu peta.</small></div></div>
         <div className="login-feature"><span><ShieldCheck size={17} /></span><div><strong>Tercatat dan terverifikasi</strong><small>Dokumentasi bukti untuk setiap aktivitas pengangkutan.</small></div></div>
       </div><div className="login-campus-caption"><span /> UNIVERSITAS ANDALAS <i>·</i> PADANG, SUMATERA BARAT</div>
     </section>
-    <section className="login-form-panel"><div className="login-form-wrap"><div className="login-mobile-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
-      <span className="login-form-kicker">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN PENGGUNA'}</span><h2>{mode === 'login' ? 'Masuk ke SIPES' : 'Daftar akun SIPES'}</h2><p className="login-subtitle">{mode === 'login' ? 'Masukkan akun untuk melanjutkan ke ruang kerja Anda.' : 'Pendaftaran ditinjau admin; sopir mendaftarkan armadanya bersama akun.'}</p>
+    <section className="login-form-panel"><div className="login-form-wrap"><div className="login-mobile-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
+      <span className="login-form-kicker">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN PENGGUNA'}</span><h2>{mode === 'login' ? 'Masuk ke SIPS' : 'Daftar akun SIPS'}</h2><p className="login-subtitle">{mode === 'login' ? 'Masukkan akun untuk melanjutkan ke ruang kerja Anda.' : 'Pendaftaran ditinjau admin; sopir mendaftarkan armadanya bersama akun.'}</p>
       {(error || initialError) && <div className="login-error" role="alert">{error || initialError}</div>}
       {success && <div className="login-success" role="status">{success}</div>}
       <form onSubmit={submit} className="login-form">
@@ -916,7 +961,7 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
         {mode === 'login' ? 'Belum punya akun? Daftar di sini' : 'Sudah punya akun? Kembali masuk'}
       </button>
       <figure className="login-campus-art"><img src="/unand-campus-photo.png" alt="Pemandangan kampus Universitas Andalas di Limau Manis" /><figcaption>Universitas Andalas <span>·</span> Limau Manis</figcaption></figure>
-      <div className="login-footer">SIPES UNAND <span>·</span> Sistem Informasi Pengelolaan Sampah</div>
+      <div className="login-footer">SIPS UNAND <span>·</span> Sistem Informasi Pengelolaan Sampah</div>
     </div></section>
     {confirmRegistration && <ConfirmationModal
       confirmation={{
@@ -945,7 +990,7 @@ function UsersPage({ users, currentUserId, onSave, onDelete, onUpdateAccess }: {
   return <section className="account-page">
     <div className="panel account-summary"><span className="stat-icon stat-green"><Users size={19} /></span><div><strong>{pendingUsers.length} pendaftaran menunggu</strong><p>Tinjau peran yang diajukan dan berikan akses yang sesuai sebelum pengguna dapat masuk.</p></div></div>
     <div className="panel page-table-panel">
-      <div className="table-toolbar"><div><h2>Pengguna terdaftar</h2><p>{users.length} akun tersimpan dalam SIPES.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah pengguna</button></div>
+      <div className="table-toolbar"><div><h2>Pengguna terdaftar</h2><p>{users.length} akun tersimpan dalam SIPS.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah pengguna</button></div>
       <div className="table-scroll"><table><thead><tr><th>PENGGUNA</th><th>KONTAK</th><th>PERAN</th><th>STATUS</th><th>ARMADA</th><th>PENDAFTARAN</th><th>AKSI ADMIN</th></tr></thead><tbody>
         {users.map((item) => <tr key={item.id}>
           <td><strong>{item.name}</strong><small>@{item.username}</small></td>
@@ -996,7 +1041,7 @@ function ManagedUserForm({ user, onSave, onClose }: {
       setBusy(false)
     }
   }
-  return <ModalShell title={user ? 'Ubah data pengguna' : 'Tambah pengguna'} description="Kelola akun dan hak akses pengguna SIPES." icon={Users} onClose={onClose} closeOnEscape={!busy}>
+  return <ModalShell title={user ? 'Ubah data pengguna' : 'Tambah pengguna'} description="Kelola akun dan hak akses pengguna SIPS." icon={Users} onClose={onClose} closeOnEscape={!busy}>
     <form className="admin-form" onSubmit={(event) => void submit(event)}>
       {error && <div className="login-error" role="alert">{error}</div>}
       <label>Nama lengkap<input name="name" defaultValue={user?.name} required minLength={2} maxLength={100} /></label>
@@ -1062,8 +1107,8 @@ function ProfilePage({ user, onSave, onUploadPhoto, onDeleteAccount }: {
       setPhotoError('Pilih foto berformat JPG, PNG, atau WebP.')
       return
     }
-    if (file.size > 8 * 1024 * 1024) {
-      setPhotoError('Ukuran foto maksimal 8 MB.')
+    if (file.size > 4 * 1024 * 1024) {
+      setPhotoError('Ukuran foto maksimal 4 MB.')
       return
     }
     setPhotoError('')
@@ -1146,14 +1191,14 @@ function ProfilePage({ user, onSave, onUploadPhoto, onDeleteAccount }: {
 
 function HelpPage() {
   return <section className="help-center">
-    <div className="panel help-intro"><span className="stat-icon stat-green"><CircleHelp size={20} /></span><div><h2>Butuh bantuan?</h2><p>Gunakan panduan berikut untuk memulai. Untuk bantuan akses akun, hubungi administrator SIPES UNAND.</p></div></div>
+    <div className="panel help-intro"><span className="stat-icon stat-green"><CircleHelp size={20} /></span><div><h2>Butuh bantuan?</h2><p>Gunakan panduan berikut untuk memulai. Untuk bantuan akses akun, hubungi administrator SIPS UNAND.</p></div></div>
     <div className="help-card-grid">
-      <article className="panel help-card"><span className="intro-icon"><Users size={19} /></span><h3>Akun dan akses</h3><p>Pendaftaran baru harus disetujui admin. Perbarui nama, kontak, kata sandi, dan foto profil dari halaman Profil saya. Foto menerima JPG, PNG, atau WebP hingga 8 MB.</p></article>
+      <article className="panel help-card"><span className="intro-icon"><Users size={19} /></span><h3>Akun dan akses</h3><p>Pendaftaran baru harus disetujui admin. Perbarui nama, kontak, kata sandi, dan foto profil dari halaman Profil saya. Foto menerima JPG, PNG, atau WebP hingga 4 MB.</p></article>
       <article className="panel help-card"><span className="intro-icon"><FileText size={19} /></span><h3>Laporan sampah</h3><p>Petugas gedung dapat membuat laporan berisi lokasi, jumlah kantong, kondisi sampah, catatan, dan foto bukti.</p></article>
       <article className="panel help-card"><span className="intro-icon"><Truck size={19} /></span><h3>Pengangkutan</h3><p>Sopir mengambil tugas yang tersedia, mencatat bukti penjemputan, lalu mengirim bukti pembuangan dengan GPS aktif.</p></article>
       <article className="panel help-card"><span className="intro-icon"><MapPin size={19} /></span><h3>Peta dan lokasi</h3><p>Izinkan akses lokasi saat menjalankan tugas. Peta satelit dan peta jalan membutuhkan koneksi internet; gunakan pemilih layer di pojok kanan atas peta untuk berganti tampilan.</p></article>
     </div>
-    <div className="panel help-contact"><strong>Kontak pengelola</strong><p>Hubungi administrator atau unit kebersihan kampus Universitas Andalas untuk kendala akun dan penggunaan SIPES.</p></div>
+    <div className="panel help-contact"><strong>Kontak pengelola</strong><p>Hubungi administrator atau unit kebersihan kampus Universitas Andalas untuk kendala akun dan penggunaan SIPS.</p></div>
   </section>
 }
 
@@ -1195,6 +1240,7 @@ function AssignmentsPage({
   assignments,
   buildings,
   officialDisposal,
+  disposalLocations,
   driverPosition,
   focusedAssignmentId,
   onSelectAssignment,
@@ -1209,6 +1255,7 @@ function AssignmentsPage({
   assignments: ApiAssignment[]
   buildings: MapBuilding[]
   officialDisposal: OfficialDisposal | null
+  disposalLocations: OfficialDisposal[]
   driverPosition: { latitude: number; longitude: number } | null
   focusedAssignmentId: string | null
   onSelectAssignment: (id: string | null) => void
@@ -1233,6 +1280,7 @@ function AssignmentsPage({
     const assignment = assignments.find((item) => item.id_penugasan === focusedAssignmentId
       && item.sopir?.id_pengguna === user.id)
     if (!assignment) return
+    const targetDisposal = resolveAssignmentDisposal(assignment, disposalLocations, officialDisposal)
     const pendingStops = assignment.detail_penugasan.filter((detail) => !detail.log_penjemputan)
     const stopsByBuilding = new globalThis.Map<string, typeof pendingStops>()
     pendingStops.forEach((detail) => {
@@ -1247,7 +1295,7 @@ function AssignmentsPage({
       routeStops.map((details) => details.map((detail) => detail.id_detail).join('+')).join(','),
       driverPosition.latitude.toFixed(5),
       driverPosition.longitude.toFixed(5),
-      officialDisposal ? `${officialDisposal.latitude},${officialDisposal.longitude}` : '',
+      targetDisposal ? `${targetDisposal.latitude},${targetDisposal.longitude}` : '',
     ].join(':')
     if (optimizedRouteKey.current === routeKey) return
     optimizedRouteKey.current = routeKey
@@ -1255,10 +1303,10 @@ function AssignmentsPage({
     const coordinates = [
       `${driverPosition.longitude},${driverPosition.latitude}`,
       ...routeStops.map(([detail]) => `${detail.laporan.gedung.koordinat_long},${detail.laporan.gedung.koordinat_lat}`),
-      ...(officialDisposal ? [`${officialDisposal.longitude},${officialDisposal.latitude}`] : []),
+      ...(targetDisposal ? [`${targetDisposal.longitude},${targetDisposal.latitude}`] : []),
     ]
     const parameters = new URLSearchParams({ source: 'first', roundtrip: 'false', overview: 'false' })
-    if (officialDisposal) parameters.set('destination', 'last')
+    if (targetDisposal) parameters.set('destination', 'last')
     fetch(`https://router.project-osrm.org/trip/v1/driving/${coordinates.join(';')}?${parameters}`, {
       signal: AbortSignal.timeout(10000),
     })
@@ -1286,7 +1334,7 @@ function AssignmentsPage({
         }))
       })
       .catch((cause: Error) => onError(`Urutan rute dari posisi GPS belum dapat dioptimalkan: ${cause.message}`))
-  }, [assignments, driverPosition, focusedAssignmentId, officialDisposal, onError, user.id])
+  }, [assignments, disposalLocations, driverPosition, focusedAssignmentId, officialDisposal, onError, user.id])
   useEffect(() => {
     const assignment = assignments.find((item) => item.id_penugasan === focusedAssignmentId
       && item.sopir?.id_pengguna === user.id)
@@ -1299,8 +1347,8 @@ function AssignmentsPage({
     : assignments
   const showAssignmentDetail = tasks.some((item) => item.id_penugasan === focusedAssignmentId)
   return <section className="assignment-list">
-    <div className="section-intro"><span className="intro-icon"><Truck size={19} /></span><span>{user.role === 'sopir_bentor' ? 'Ambil tugas yang tersedia, kunjungi setiap gedung sesuai urutan, konfirmasi pengambilan, lalu bawa muatan ke PPST UNAND.' : 'Penugasan dibuat otomatis dari laporan yang terkumpul dan ditampilkan untuk pemantauan serta verifikasi.'}</span></div>
-    {user.role === 'sopir_bentor' && !officialDisposal && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Koordinat resmi PPST belum dikonfigurasi. Admin perlu mengisi OFFICIAL_DISPOSAL_LATITUDE dan OFFICIAL_DISPOSAL_LONGITUDE sebelum bukti pembuangan dapat dikirim.</span></div>}
+    <div className="section-intro"><span className="intro-icon"><Truck size={19} /></span><span>{user.role === 'sopir_bentor' ? 'Ambil tugas yang tersedia, kunjungi setiap gedung sesuai urutan, konfirmasi pengambilan, lalu bawa muatan ke lokasi pembuangan tujuan.' : 'Penugasan dibuat otomatis dari laporan yang terkumpul dan ditampilkan untuk pemantauan serta verifikasi.'}</span></div>
+    {user.role === 'sopir_bentor' && disposalLocations.length === 0 && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Belum ada lokasi pembuangan aktif. Hubungi administrator sebelum menjalankan penugasan.</span></div>}
     {!showAssignmentDetail && <div className="assignment-summary-list">{tasks.map((assignment) => {
       const destination = assignment.detail_penugasan.map((detail) => detail.laporan.gedung.nama_gedung).join(' · ')
       const schedule = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(assignment.tanggal_penugasan))
@@ -1316,6 +1364,7 @@ function AssignmentsPage({
       </button>
     })}</div>}
     {showAssignmentDetail && tasks.filter((item) => item.id_penugasan === focusedAssignmentId).map((assignment) => {
+      const targetDisposal = resolveAssignmentDisposal(assignment, disposalLocations, officialDisposal)
       const completedStops = assignment.detail_penugasan.filter((detail) => detail.log_penjemputan).length
       const hasStarted = ['Terlambat', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan', 'Menunggu Verifikasi', 'Terverifikasi'].includes(assignment.status_tugas)
       const complete = ['Menunggu Verifikasi', 'Terverifikasi'].includes(assignment.status_tugas)
@@ -1353,8 +1402,8 @@ function AssignmentsPage({
         <div className="assignment-meta"><span><Users size={15} /> {assignment.sopir?.nama_lengkap || 'Menunggu sopir'}</span><span><Bike size={15} /> {assignment.bentor.plat_nomor}</span><span><PackageCheck size={15} /> {assignment.total_rencana_kantong} / {assignment.bentor.kapasitas_maks_kantong} kantong</span></div>
         <div className="assignment-progress"><div><span>{assignment.detail_penugasan.length} titik pengangkutan</span><strong>{completedStops} / {assignment.detail_penugasan.length} selesai</strong></div><i><b className={`progress-${statusColor}`} style={{ width: `${progress}%` }} /></i></div>
         <div className="assignment-route-map" ref={assignment.id_penugasan === focusedAssignmentId ? focusedMapRef : undefined}>
-          <div className="assignment-route-heading"><strong>Rute penjemputan</strong><span>Urutan jalan dioptimalkan menuju {officialDisposal?.name || 'tujuan berikutnya'}</span></div>
-          <MapPanel key={`${assignment.id_penugasan}:${assignment.id_penugasan === focusedAssignmentId ? 'focused' : ''}`} buildings={buildings} route={routeStops} officialDisposal={officialDisposal} driverPosition={assignmentDriverPosition} compact />
+          <div className="assignment-route-heading"><strong>Rute penjemputan</strong><span>Urutan jalan dioptimalkan menuju {targetDisposal?.name || 'tujuan berikutnya'}</span></div>
+          <MapPanel key={`${assignment.id_penugasan}:${assignment.id_penugasan === focusedAssignmentId ? 'focused' : ''}`} buildings={buildings} route={routeStops} officialDisposal={targetDisposal} driverPosition={assignmentDriverPosition} compact />
         </div>
         <div className="assignment-stops">{orderedDetails.map((detail, index) => <div className={`assignment-stop ${detail.log_penjemputan ? 'assignment-stop-complete' : ''}`} key={detail.id_detail}>
           <span className="assignment-stop-number">{String(index + 1).padStart(2, '0')}</span>
@@ -1364,10 +1413,11 @@ function AssignmentsPage({
           {user.role === 'sopir_bentor' && assignment.sopir?.id_pengguna === user.id && !detail.log_penjemputan && ['Dalam Perjalanan', 'Penjemputan'].includes(assignment.status_tugas) && <button type="button" className="secondary-button assignment-stop-action" onClick={() => onCollect(assignment.id_penugasan, detail.id_detail, detail.laporan.gedung.nama_gedung)}>Konfirmasi pengambilan</button>}
         </div>)}</div>
         {assignment.status_tugas === 'Menunggu Verifikasi' && assignment.log_pembuangan_akhir && <div className="assignment-bottom"><span>Bukti pembuangan menunggu verifikasi admin.</span><button type="button" className="file-link" onClick={() => onOpenAttachment({ url: assignment.log_pembuangan_akhir!.url_foto_bukti_tpa, title: 'Bukti pembuangan resmi' })}><FileText size={14} />Bukti pembuangan</button></div>}
+        {assignment.log_pembuangan_akhir?.status_verifikasi === 'Ditolak' && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Bukti ditolak: {assignment.log_pembuangan_akhir.catatan_verifikasi || 'silakan perbarui bukti pembuangan.'} Ambil foto bukti baru dan kirim ulang.</span></div>}
         {user.role === 'sopir_bentor' && <div className="assignment-bottom">
           {['Menunggu Sopir', 'Terlambat'].includes(assignment.status_tugas) && <button className="primary-button" onClick={() => onClaim(assignment.id_penugasan)}><Check size={15} /> {assignment.status_tugas === 'Terlambat' ? 'Ambil kembali' : 'Ambil Penugasan'}</button>}
           {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Diambil Sopir' && <button className="primary-button" onClick={() => onStart(assignment.id_penugasan)}><Truck size={15} /> Jalankan Penugasan</button>}
-          {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Menuju Pembuangan' && <button className="primary-button" onClick={() => onProof(assignment.id_penugasan)} disabled={!officialDisposal}><FileCheck2 size={15} /> Selesaikan Penugasan</button>}
+          {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Menuju Pembuangan' && <button className="primary-button" onClick={() => onProof(assignment.id_penugasan)} disabled={!targetDisposal}><FileCheck2 size={15} /> {assignment.log_pembuangan_akhir?.status_verifikasi === 'Ditolak' ? 'Kirim ulang bukti' : 'Selesaikan Penugasan'}</button>}
         </div>}
         </article>
       </div>
@@ -1384,7 +1434,7 @@ function FleetPage({ vehicles, users, onSave, onDelete }: {
 }) {
   const [editor, setEditor] = useState<Vehicle | null | undefined>(undefined)
   return <section className="fleet-admin">
-    <div className="table-toolbar fleet-toolbar"><div><h2>Armada terdaftar</h2><p>{vehicles.length} kendaraan tercatat dalam SIPES.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah armada</button></div>
+    <div className="table-toolbar fleet-toolbar"><div><h2>Armada terdaftar</h2><p>{vehicles.length} kendaraan tercatat dalam SIPS.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah armada</button></div>
     <div className="fleet-grid">{vehicles.map((vehicle) => {
       const active = vehicle.penugasan.length > 0
       const deleted = vehicle.status_operasional === 'dihapus'
@@ -1447,20 +1497,72 @@ function FleetForm({ vehicle, users, onSave, onClose }: {
   </ModalShell>
 }
 
-function MapPage({ buildings, officialDisposal }: { buildings: MapBuilding[]; officialDisposal: OfficialDisposal | null }) {
+function MapPage({ buildings, disposalLocations }: { buildings: MapBuilding[]; disposalLocations: OfficialDisposal[] }) {
   if (buildings.length === 0) return <div className="panel empty-state"><Map size={22} /><strong>Data lokasi belum tersedia</strong><span>Jalankan inisialisasi basis data untuk memuat lokasi kampus.</span></div>
-  return <><div className="map-summary"><div><span className="stat-icon stat-green"><MapPin size={17} /></span><span><strong>{buildings.length} titik gedung</strong><small>Koordinat TPS Universitas Andalas</small></span></div><div><i className="map-status-dot" /> {officialDisposal ? `${officialDisposal.name} terpetakan` : 'Titik PPST belum dikonfigurasi'}</div></div><MapPanel buildings={buildings} officialDisposal={officialDisposal} /><p className="map-data-note">Peta satelit disediakan oleh Esri; peta jalan menggunakan OpenStreetMap. Gunakan pemilih layer di pojok kanan atas untuk berganti tampilan. Titik gedung berasal dari basis data SIPES; titik PPST hanya tampil setelah koordinat resminya dikonfigurasi.</p></>
+  return <><div className="map-summary"><div><span className="stat-icon stat-green"><MapPin size={17} /></span><span><strong>{buildings.length} titik gedung</strong><small>Koordinat TPS Universitas Andalas</small></span></div><div><i className="map-status-dot" /> {disposalLocations.length} lokasi pembuangan aktif terpetakan</div></div><MapPanel buildings={buildings} disposalLocations={disposalLocations} /><p className="map-data-note">Peta satelit disediakan oleh Esri; peta jalan menggunakan OpenStreetMap. Gunakan pemilih layer di pojok kanan atas untuk berganti tampilan. Titik gedung dan lokasi pembuangan aktif ditampilkan dari basis data SIPS.</p></>
 }
 
-function HistoryPage({ user, disposals, reports, onVerify, onOpenAttachment }: { user: User; disposals: Disposal[]; reports: Report[]; onVerify: (id: string) => void; onOpenAttachment: (preview: AttachmentPreview) => void }) {
+function HistoryPage({ user, disposals, reports, onVerify, onReject, onOpenAttachment }: {
+  user: User
+  disposals: Disposal[]
+  reports: Report[]
+  onVerify: (id: string) => void
+  onReject: (id: string, note: string) => Promise<void>
+  onOpenAttachment: (preview: AttachmentPreview) => void
+}) {
+  const [rejectionId, setRejectionId] = useState<string | null>(null)
   return <>
     <section className="history-callout"><span><ShieldCheck size={20} /></span><div><strong>Setiap pembuangan memiliki jejak yang dapat ditelusuri.</strong><p>Dokumentasi foto dan titik GPS membantu memverifikasi lokasi tujuan pembuangan.</p></div></section>
     <section className="panel page-table-panel"><div className="table-toolbar"><div><h2>Bukti pembuangan akhir</h2><p>Foto, koordinat, jumlah kantong, dan status verifikasi.</p></div></div>
-      <div className="history-timeline">{disposals.map((disposal) => <article className="history-entry" key={disposal.id_log_buang}><span className="timeline-mark"><Check size={15} /></span><span className="history-entry-copy"><strong>{disposal.nama_lokasi_tpa}</strong><small>{disposal.penugasan.id_penugasan} · {disposal.jumlah_kantong_dibuang} kantong · GPS {disposal.koordinat_lat_tpa.toFixed(5)}, {disposal.koordinat_long_tpa.toFixed(5)}</small></span><button type="button" className="file-link" onClick={() => onOpenAttachment({ url: disposal.url_foto_bukti_tpa, title: `Bukti pembuangan · ${disposal.nama_lokasi_tpa}` })}><FileText size={14} />Foto</button><StatusBadge status={disposal.status_verifikasi === 'Terverifikasi' ? 'Selesai' : 'Menunggu Verifikasi'} />{user.role === 'admin' && disposal.status_verifikasi === 'Menunggu Verifikasi' && <button className="table-action-button" onClick={() => onVerify(disposal.id_log_buang)}>Verifikasi</button>}</article>)}
+      <div className="history-timeline">{disposals.map((disposal) => <article className="history-entry" key={disposal.id_log_buang}>
+        <span className="timeline-mark"><Check size={15} /></span>
+        <span className="history-entry-copy">
+          <strong>{disposal.nama_lokasi_tpa}</strong>
+          <small>{disposal.penugasan.id_penugasan} · {disposal.jumlah_kantong_dibuang} kantong · GPS {disposal.koordinat_lat_tpa.toFixed(5)}, {disposal.koordinat_long_tpa.toFixed(5)}</small>
+          {disposal.catatan_verifikasi && <small>Catatan admin: {disposal.catatan_verifikasi}</small>}
+        </span>
+        <button type="button" className="file-link" onClick={() => onOpenAttachment({ url: disposal.url_foto_bukti_tpa, title: `Bukti pembuangan · ${disposal.nama_lokasi_tpa}` })}><FileText size={14} />Foto</button>
+        <StatusBadge status={disposal.status_verifikasi === 'Terverifikasi' ? 'Selesai' : disposal.status_verifikasi === 'Ditolak' ? 'Ditolak' : 'Menunggu Verifikasi'} />
+        {user.role === 'admin' && disposal.status_verifikasi === 'Menunggu Verifikasi' && <>
+          <button className="table-action-button" onClick={() => onVerify(disposal.id_log_buang)}>Verifikasi</button>
+          <button className="table-action-button table-action-danger" onClick={() => setRejectionId(disposal.id_log_buang)}>Tolak</button>
+        </>}
+      </article>)}
         {disposals.length === 0 && <div className="empty-state"><ShieldCheck size={22} /><strong>Belum ada bukti pembuangan</strong><span>Bukti foto dari sopir akan muncul setelah tugas diselesaikan.</span></div>}</div>
     </section>
     {reports.length > 0 && <><div className="home-section-heading"><div><h2>Laporan selesai</h2><p>Lokasi penjemputan yang sudah ditangani.</p></div></div><ReportsTable reports={reports} onOpenAttachment={onOpenAttachment} /></>}
+    {rejectionId && <DisposalRejectionForm
+      onClose={() => setRejectionId(null)}
+      onSubmit={async (note) => {
+        await onReject(rejectionId, note)
+        setRejectionId(null)
+      }}
+    />}
   </>
+}
+
+function DisposalRejectionForm({ onClose, onSubmit }: { onClose: () => void; onSubmit: (note: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await onSubmit(String(new FormData(event.currentTarget).get('note') || '').trim())
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <ModalShell title="Tolak bukti pembuangan" description="Tuliskan alasan agar sopir tahu bukti atau data yang perlu diperbaiki." icon={CircleHelp} onClose={onClose} closeOnEscape={!busy}>
+    <form className="admin-form" onSubmit={(event) => void submit(event)}>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <label>Alasan penolakan<textarea name="note" rows={4} minLength={3} maxLength={1000} required placeholder="Contoh: Foto tidak menunjukkan lokasi pembuangan." /></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button type="submit" className="primary-button confirmation-danger" disabled={busy}>{busy ? 'Menyimpan...' : 'Tolak bukti'}</button></div>
+    </form>
+  </ModalShell>
 }
 
 function ReportModal({ buildings, photo, onPhotoChange, error, onClose, onSubmit, closeOnEscape }: { buildings: Building[]; photo: File | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (form: FormData) => void; closeOnEscape: boolean }) {
@@ -1469,9 +1571,9 @@ function ReportModal({ buildings, photo, onPhotoChange, error, onClose, onSubmit
     <label>Lokasi gedung<select name="id_gedung" required defaultValue=""><option value="" disabled>Pilih gedung</option>{buildings.map((building) => <option key={building.id_gedung} value={building.id_gedung}>{building.nama_gedung}</option>)}</select></label>
     <div className="form-row"><label>Jumlah kantong<input name="jumlah_kantong" type="number" min="1" max="20" placeholder="Contoh: 12" required /></label><label>Kondisi sampah<select name="kondisi_sampah" defaultValue="Hampir Penuh"><option>Normal</option><option>Hampir Penuh</option><option>Penuh</option><option>Mendesak</option></select></label></div>
     <label>Catatan<textarea name="catatan" placeholder="Catatan untuk sopir atau pengelola (opsional)" rows={3} /></label>
-    <CameraCapture label="Foto kondisi sampah (opsional)" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto opsional. Jika dilampirkan, format JPG, PNG, WebP, atau PDF maksimal 8 MB.</small>
-    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button"><FileCheck2 size={16} /> Kirim ke akumulasi</button></div>
+    <CameraCapture label="Foto kondisi sampah (wajib)" photo={photo} onPhotoChange={onPhotoChange} />
+    <small className="field-help">Lampirkan foto kondisi sampah sebagai dokumentasi. Format JPG, PNG, atau WebP, maksimal 4 MB.</small>
+    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo}><FileCheck2 size={16} /> Kirim ke akumulasi</button></div>
   </form></ModalShell>
 }
 
@@ -1480,18 +1582,18 @@ function CollectionModal({ building, photo, onPhotoChange, error, onClose, onSub
     {error && <div className="login-error" role="alert">{error}</div>}
     <label>Jumlah kantong yang benar-benar diambil<input name="jumlah_kantong_aktual" type="number" min="0" max="10000" placeholder="Jumlah aktual" required /></label>
     <CameraCapture label="Foto bukti pengambilan" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto bukti pengambilan wajib dilampirkan. Format JPG, PNG, atau WebP, maksimal 8 MB.</small>
+    <small className="field-help">Foto bukti pengambilan wajib dilampirkan. Format JPG, PNG, atau WebP, maksimal 4 MB.</small>
     <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo}><Check size={16} /> Konfirmasi Pengambilan</button></div>
   </form></ModalShell>
 }
 
 function ProofModal({ photo, officialDisposal, onPhotoChange, error, onClose, onSubmit, closeOnEscape }: { photo: File | null; officialDisposal: OfficialDisposal | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (form: FormData) => void; closeOnEscape: boolean }) {
-  return <ModalShell title="Selesaikan penugasan" description="Kirim foto bukti di PPST UNAND. GPS harus berada di dalam radius lokasi resmi." icon={FileCheck2} onClose={onClose} closeOnEscape={closeOnEscape}><form onSubmit={(event) => { event.preventDefault(); onSubmit(new FormData(event.currentTarget)) }}>
+  return <ModalShell title="Selesaikan penugasan" description={`Kirim bukti di ${officialDisposal?.name || 'lokasi pembuangan tujuan'}. GPS harus berada di dalam radius lokasi tersebut.`} icon={FileCheck2} onClose={onClose} closeOnEscape={closeOnEscape}><form onSubmit={(event) => { event.preventDefault(); onSubmit(new FormData(event.currentTarget)) }}>
     {error && <div className="login-error" role="alert">{error}</div>}
     <label>Jumlah kantong yang dibuang<input name="jumlah_kantong" type="number" min="0" max="10000" placeholder="Jumlah aktual" required /></label>
     <label>Lokasi resmi<input value={officialDisposal?.name || 'PPST UNAND'} readOnly /></label>
     <CameraCapture label="Foto bukti di lokasi pembuangan" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto diambil langsung dengan kamera dalam format JPG, maksimal 8 MB. Koordinat GPS direkam saat dikirim.</small>
+    <small className="field-help">Foto diambil langsung dengan kamera dalam format JPG, PNG, atau WebP, maksimal 4 MB. Koordinat GPS direkam saat dikirim.</small>
     <div className="gps-notice"><MapPin size={16} /><span>{officialDisposal ? `GPS harus berada dalam radius ${officialDisposal.radiusMeters} m dari ${officialDisposal.name}. Izinkan akses lokasi saat mengirim.` : 'Koordinat PPST UNAND belum dikonfigurasi; penyelesaian penugasan dikunci.'}</span></div>
     <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo || !officialDisposal}><ShieldCheck size={16} /> Selesaikan Penugasan</button></div>
   </form></ModalShell>
@@ -1569,8 +1671,9 @@ function CameraCapture({ label, photo, onPhotoChange }: { label: string; photo: 
       setCameraError('Kamera belum siap. Tunggu sebentar lalu coba lagi.')
       return
     }
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
     const context = canvas.getContext('2d')
     if (!context) {
       setCameraError('Foto tidak dapat diproses oleh peramban ini.')
@@ -1589,7 +1692,7 @@ function CameraCapture({ label, photo, onPhotoChange }: { label: string; photo: 
       onPhotoChange(capturedPhoto)
       setCameraError('')
       stopCamera()
-    }, 'image/jpeg', 0.9)
+    }, 'image/jpeg', 0.8)
   }
 
   function retakePhoto() {
@@ -1698,8 +1801,8 @@ function ConditionBadge({ condition }: { condition: Condition }) {
   return <span className={`condition-badge ${className}`}><i />{condition}</span>
 }
 
-function StatusBadge({ status }: { status: ReportStatus | 'Menunggu Verifikasi' }) {
-  const className = status === 'Selesai' ? 'status-done' : ['Menunggu Akumulasi', 'Menunggu Verifikasi'].includes(status) ? 'status-waiting' : 'status-assigned'
+function StatusBadge({ status }: { status: ReportStatus | 'Menunggu Verifikasi' | 'Ditolak' }) {
+  const className = status === 'Selesai' ? 'status-done' : status === 'Ditolak' ? 'status-rejected' : ['Menunggu Akumulasi', 'Menunggu Verifikasi'].includes(status) ? 'status-waiting' : 'status-assigned'
   return <span className={`status-badge ${className}`}><i />{status}</span>
 }
 

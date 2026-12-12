@@ -47,11 +47,15 @@ export type ApiAssignment = {
   id_penugasan: string
   id_sopir: string
   id_bentor: string
+  id_lokasi_tpa_target: string | null
   tanggal_penugasan: string
   waktu_diambil: string | null
   batas_waktu: string | null
   total_rencana_kantong: number
   nama_lokasi_tpa_target: string
+  koordinat_lat_tpa_target: number | null
+  koordinat_long_tpa_target: number | null
+  radius_geofence_tpa_target: number | null
   status_tugas: string
   koordinat_lat_sopir: number | null
   koordinat_long_sopir: number | null
@@ -75,11 +79,14 @@ export type ApiAssignment = {
     jumlah_kantong_dibuang: number
     url_foto_bukti_tpa: string
     status_verifikasi: string
+    catatan_verifikasi: string | null
   } | null
 }
 
 export type OfficialDisposal = {
+  id: string
   name: string
+  address: string | null
   latitude: number
   longitude: number
   radiusMeters: number
@@ -102,7 +109,7 @@ export async function apiRequest<T>(
   try {
     response = await fetch(apiUrl(path), { ...init, headers })
   } catch {
-    throw new Error('Tidak dapat terhubung ke server SIPES. Periksa koneksi internet atau coba lagi.')
+    throw new Error('Tidak dapat terhubung ke server SIPS. Periksa koneksi internet atau coba lagi.')
   }
 
   const payload = await response.json().catch(() => ({})) as { error?: string }

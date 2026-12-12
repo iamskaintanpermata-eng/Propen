@@ -6,7 +6,7 @@
   "description": "Aplikasi lokal SIPES UNAND",
   "scripts": {
     "dev": "docker compose --env-file backend/.env up --build",
-    "dev:frontend": "npm --prefix frontend run dev -- --host 127.0.0.1",
+    "dev:frontend": "npm --prefix frontend run dev",
     "dev:backend": "npm --prefix backend run dev",
     "db:up": "docker compose --env-file backend/.env up -d db",
     "db:down": "docker compose --env-file backend/.env stop db",

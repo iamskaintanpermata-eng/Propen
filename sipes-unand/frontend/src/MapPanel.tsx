@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Circle, LayersControl, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import type { LatLngExpression } from 'leaflet'
 import { divIcon, latLngBounds } from 'leaflet'
@@ -105,12 +105,14 @@ export default function MapPanel({
   buildings,
   route,
   officialDisposal = null,
+  disposalLocations,
   driverPosition = null,
   compact = false,
 }: {
   buildings: MapBuilding[]
   route?: MapBuilding[]
   officialDisposal?: OfficialDisposal | null
+  disposalLocations?: OfficialDisposal[]
   driverPosition?: Position | null
   compact?: boolean
 }) {
@@ -118,6 +120,9 @@ export default function MapPanel({
   const [routeStart, setRouteStart] = useState<Position>({ latitude: campusCenter[0], longitude: campusCenter[1] })
   const hasCapturedDriverStart = useRef(false)
   const routeStops = route ?? []
+  const mapDisposalLocations = disposalLocations?.length
+    ? disposalLocations
+    : officialDisposal ? [officialDisposal] : []
   const routePositions = routeStops.map((building) => ({ latitude: building.koordinat_lat, longitude: building.koordinat_long }))
   useEffect(() => {
     if (!driverPosition || hasCapturedDriverStart.current) return
@@ -134,7 +139,7 @@ export default function MapPanel({
     ]
     : [
       ...buildings.map((building) => ({ latitude: building.koordinat_lat, longitude: building.koordinat_long })),
-      ...(officialDisposal ? [{ latitude: officialDisposal.latitude, longitude: officialDisposal.longitude }] : []),
+      ...mapDisposalLocations.map((location) => ({ latitude: location.latitude, longitude: location.longitude })),
     ]
   return (
     <div className={`map-panel ${compact ? 'map-panel-compact' : ''}`}>
@@ -177,18 +182,18 @@ export default function MapPanel({
             </Marker>
           )
         })}
-        {officialDisposal && <>
-          <Marker position={[officialDisposal.latitude, officialDisposal.longitude]} icon={destinationIcon()}>
-            <Popup><div className="map-popup"><strong>{officialDisposal.name}</strong><span>Lokasi pembuangan resmi</span><span>Geofence {officialDisposal.radiusMeters} m</span></div></Popup>
+        {mapDisposalLocations.map((location) => <Fragment key={location.id}>
+          <Marker key={`${location.id}-marker`} position={[location.latitude, location.longitude]} icon={destinationIcon()}>
+            <Popup><div className="map-popup"><strong>{location.name}</strong><span>Lokasi pembuangan</span><span>Geofence {location.radiusMeters} m</span></div></Popup>
           </Marker>
-          <Circle center={[officialDisposal.latitude, officialDisposal.longitude]} radius={officialDisposal.radiusMeters} pathOptions={{ color: '#8055bd', fillOpacity: 0.08 }} />
-        </>}
+          <Circle key={`${location.id}-geofence`} center={[location.latitude, location.longitude]} radius={location.radiusMeters} pathOptions={{ color: '#8055bd', fillOpacity: 0.08 }} />
+        </Fragment>)}
         {driverPosition && <Marker position={[driverPosition.latitude, driverPosition.longitude]} icon={driverIcon()}><Popup>Posisi terakhir sopir</Popup></Marker>}
         {routeStops.length > 0 && <RoadRoute key={requestPath} start={routeStart} stops={routePositions} destination={officialDisposal} onError={setRouteError} />}
         <FitRoute positions={fitPositions} />
       </MapContainer>
       {routeError && <div className="map-route-error" role="status">{routeError} Urutan titik jemput tetap ditampilkan; jalur jalan belum dapat dimuat di peta.</div>}
-      <div className="map-legend"><span><i className="legend-green" /> Gedung / jemput</span>{officialDisposal && <span><i className="legend-purple" /> PPST UNAND</span>}{driverPosition && <span><i className="legend-blue" /> Posisi sopir</span>}</div>
+      <div className="map-legend"><span><i className="legend-green" /> Gedung / jemput</span>{mapDisposalLocations.length > 0 && <span><i className="legend-purple" /> Lokasi pembuangan</span>}{driverPosition && <span><i className="legend-blue" /> Posisi sopir</span>}</div>
     </div>
   )
 }

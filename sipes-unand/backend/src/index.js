@@ -11,6 +11,8 @@ import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import webPush from 'web-push';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { distanceMeters, planShortestRoadRoute, selectReportsForVehicle } from './assignment-planner.js';
+import { createSupabaseStorage } from './supabase-storage.js';
 
 const prisma = new PrismaClient();
 const app = express();
@@ -19,7 +21,14 @@ const jwtSecret = process.env.JWT_SECRET;
 const baseDirectory = path.dirname(fileURLToPath(import.meta.url));
 const uploadDirectory = path.resolve(process.cwd(), process.env.UPLOAD_DIR || '../uploads');
 const frontendDirectory = path.resolve(baseDirectory, '../../frontend/dist');
+const supabaseStorage = createSupabaseStorage({
+  url: process.env.SUPABASE_URL,
+  serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  bucket: process.env.SUPABASE_STORAGE_BUCKET || 'sipes-uploads',
+});
+const supabaseStorageEnabled = supabaseStorage.enabled;
 const assignmentLoadPercent = Number(process.env.AUTO_ASSIGNMENT_LOAD_PERCENT || 80);
+const assignmentClusterRadiusMeters = Number(process.env.AUTO_ASSIGNMENT_CLUSTER_RADIUS_METERS || 750);
 const assignmentDurationMs = 3 * 60 * 60 * 1000;
 const maxBentorCapacity = 20;
 const activeAssignmentStatuses = ['Diambil Sopir', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan'];
@@ -38,6 +47,38 @@ const hasDisposalCoordinates = Number.isFinite(disposalLatitude)
   && disposalLatitude <= 90
   && disposalLongitude >= -180
   && disposalLongitude <= 180;
+
+async function getActiveDisposalLocations() {
+  try {
+    const locations = await prisma.lokasiPembuangan.findMany({
+      where: { aktif: true },
+      orderBy: { nama_lokasi: 'asc' },
+    });
+    return locations.map((location) => ({
+      id: location.id_lokasi,
+      name: location.nama_lokasi,
+      address: location.alamat,
+      latitude: location.koordinat_lat,
+      longitude: location.koordinat_long,
+      radiusMeters: location.radius_geofence,
+    }));
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2021') {
+      throw error;
+    }
+    if (hasDisposalCoordinates && disposalRadiusMeters > 0) {
+      return [{
+        id: 'ENV-OFFICIAL',
+        name: disposalName,
+        address: null,
+        latitude: disposalLatitude,
+        longitude: disposalLongitude,
+        radiusMeters: disposalRadiusMeters,
+      }];
+    }
+    return [];
+  }
+}
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || '';
 const vapidSubject = process.env.VAPID_SUBJECT || 'mailto:admin@sipes-unand.local';
@@ -55,11 +96,16 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,ht
 if (!jwtSecret || jwtSecret.length < 32 || /^(replace|change|your|example|default|secret|password)/i.test(jwtSecret)) {
   throw new Error('JWT_SECRET harus berupa nilai acak unik minimal 32 karakter; buat secret baru dan jangan gunakan placeholder.');
 }
+if (process.env.VERCEL === '1' && !supabaseStorageEnabled) {
+  throw new Error('SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY wajib diatur untuk deployment Vercel.');
+}
 
-fs.mkdirSync(uploadDirectory, { recursive: true });
+if (!supabaseStorageEnabled) fs.mkdirSync(uploadDirectory, { recursive: true });
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '1mb' }));
-app.use('/uploads', express.static(uploadDirectory, { dotfiles: 'deny', index: false }));
+if (!supabaseStorageEnabled) {
+  app.use('/uploads', express.static(uploadDirectory, { dotfiles: 'deny', index: false }));
+}
 if (fs.existsSync(frontendDirectory)) {
   app.use(express.static(frontendDirectory));
   app.get('*', (request, response, next) => {
@@ -71,7 +117,6 @@ if (fs.existsSync(frontendDirectory)) {
   });
 }
 
-const imageAndDocumentTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const uploadExtensions = {
   'image/jpeg': '.jpg',
@@ -82,7 +127,7 @@ const uploadExtensions = {
 
 function createUploadMiddleware(allowedTypes, category, typeError) {
   const uploadDates = new WeakMap();
-  const storage = multer.diskStorage({
+  const diskStorage = multer.diskStorage({
     destination: (request, _file, callback) => {
       const date = new Date();
       uploadDates.set(request, date);
@@ -106,8 +151,8 @@ function createUploadMiddleware(allowedTypes, category, typeError) {
   });
 
   return multer({
-    storage,
-    limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+    storage: supabaseStorageEnabled ? multer.memoryStorage() : diskStorage,
+    limits: { fileSize: 4 * 1024 * 1024, files: 1 },
     fileFilter: (_request, file, callback) => {
       if (!allowedTypes.has(file.mimetype)) {
         callback(new Error(typeError));
@@ -119,9 +164,9 @@ function createUploadMiddleware(allowedTypes, category, typeError) {
 }
 
 const uploadReport = createUploadMiddleware(
-  imageAndDocumentTypes,
+  imageTypes,
   'laporan',
-  'Format file tidak didukung. Gunakan JPG, PNG, WebP, atau PDF.',
+  'Foto laporan harus berformat JPG, PNG, atau WebP.',
 );
 const uploadCollectionPhoto = createUploadMiddleware(
   imageTypes,
@@ -244,35 +289,52 @@ async function anonymizeAccount(id) {
       },
     });
   });
-  if (user.foto_profil?.startsWith('/uploads/profil/')) {
-    const photoPath = path.resolve(uploadDirectory, user.foto_profil.slice('/uploads/'.length));
+  await deleteAttachment(user.foto_profil).catch((error) => {
+    console.error('Failed to remove deleted account photo:', error);
+  });
+}
+
+async function attachmentUrl(request, category) {
+  if (!request.file) return null;
+  if (supabaseStorageEnabled) {
+    const date = new Date();
+    const datePrefix = date.toISOString().slice(0, 10).replaceAll('-', '');
+    const objectKey = `${category}/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${datePrefix}-${crypto.randomUUID()}${uploadExtensions[request.file.mimetype] || ''}`;
+    return supabaseStorage.upload(request.file, objectKey);
+  }
+  const relativePath = path.relative(uploadDirectory, request.file.path).split(path.sep).join('/');
+  return `/uploads/${relativePath}`;
+}
+
+async function deleteAttachment(url) {
+  if (!url) return;
+  if (await supabaseStorage.remove(url)) return;
+  if (url.startsWith('/uploads/')) {
+    const photoPath = path.resolve(uploadDirectory, url.slice('/uploads/'.length));
     const relativePath = path.relative(uploadDirectory, photoPath);
     if (relativePath && !relativePath.startsWith('..') && !path.isAbsolute(relativePath)) {
       await fsPromises.unlink(photoPath).catch((error) => {
-        if (error.code !== 'ENOENT') console.error('Failed to remove deleted account photo:', error);
+        if (error.code !== 'ENOENT') throw error;
       });
     }
   }
 }
 
-function attachmentUrl(request) {
-  if (!request.file) return null;
-  const relativePath = path.relative(uploadDirectory, request.file.path).split(path.sep).join('/');
-  return `/uploads/${relativePath}`;
-}
-
 function discardUpload(request) {
-  if (!request.file?.path) return;
-  fsPromises.unlink(request.file.path).catch((error) => {
-    if (error.code !== 'ENOENT') console.error('Failed to remove rejected upload:', error);
-  });
+  if (request.file?.path) {
+    fsPromises.unlink(request.file.path).catch((error) => {
+      if (error.code !== 'ENOENT') console.error('Failed to remove rejected upload:', error);
+    });
+  } else if (request.file?.buffer) {
+    request.file.buffer.fill(0);
+  }
 }
 
 async function validateUpload(file, allowedTypes) {
   if (!file || !allowedTypes.has(file.mimetype)) {
     throw Object.assign(new Error('Jenis file tidak didukung.'), { status: 400 });
   }
-  const bytes = await fsPromises.readFile(file.path);
+  const bytes = file.buffer || await fsPromises.readFile(file.path);
   const valid = file.mimetype === 'image/jpeg'
     ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
     : file.mimetype === 'image/png'
@@ -283,7 +345,8 @@ async function validateUpload(file, allowedTypes) {
           ? bytes.toString('ascii', 0, 5) === '%PDF-'
           : false;
   if (!valid) {
-    await fsPromises.unlink(file.path);
+    if (file.path) await fsPromises.unlink(file.path);
+    else file.buffer?.fill(0);
     throw Object.assign(new Error('Isi file tidak sesuai dengan format yang dipilih.'), { status: 400 });
   }
 }
@@ -298,69 +361,12 @@ function reportInclude() {
   };
 }
 
-function distanceMeters(first, second) {
-  const radians = (degrees) => degrees * Math.PI / 180;
-  const latitudeDelta = radians(second.latitude - first.latitude);
-  const longitudeDelta = radians(second.longitude - first.longitude);
-  const value = Math.sin(latitudeDelta / 2) ** 2
-    + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude)) * Math.sin(longitudeDelta / 2) ** 2;
-  return 6371000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
-}
-
-async function orderByShortestRoadRoute(reports) {
-  const reportsByBuilding = new Map();
-  for (const report of reports) {
-    const buildingReports = reportsByBuilding.get(report.gedung.id_gedung) || [];
-    buildingReports.push(report);
-    reportsByBuilding.set(report.gedung.id_gedung, buildingReports);
-  }
-  const routeStops = [...reportsByBuilding.values()];
-  if (routeStops.length < 2) return reports;
-
-  const coordinates = [
-    '-0.91542,100.45785',
-    ...routeStops.map(([report]) => `${report.gedung.koordinat_long},${report.gedung.koordinat_lat}`),
-    ...(hasDisposalCoordinates ? [`${disposalLongitude},${disposalLatitude}`] : []),
-  ];
-  const parameters = new URLSearchParams({ source: 'first', roundtrip: 'false', overview: 'false' });
-  if (hasDisposalCoordinates) parameters.set('destination', 'last');
-
-  let payload;
-  try {
-    const response = await fetch(
-      `https://router.project-osrm.org/trip/v1/driving/${coordinates.join(';')}?${parameters}`,
-      { signal: AbortSignal.timeout(10000) },
-    );
-    if (!response.ok) throw new Error(`Layanan rute merespons HTTP ${response.status}.`);
-    payload = await response.json();
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'kesalahan tidak diketahui';
-    throw new Error(`Analisis lintasan jalan gagal: ${reason}`);
-  }
-
-  if (payload.code !== 'Ok' || !payload.trips?.length || !Array.isArray(payload.waypoints)) {
-    throw new Error(`Analisis lintasan jalan gagal: ${payload.message || 'rute jaringan tidak tersedia.'}`);
-  }
-
-  const orderedReports = routeStops.map((buildingReports, index) => ({
-    reports: buildingReports,
-    waypointIndex: payload.waypoints[index + 1]?.waypoint_index,
-  }));
-  const waypointIndices = orderedReports.map(({ waypointIndex }) => waypointIndex);
-  if (
-    waypointIndices.some((index) => !Number.isInteger(index) || index < 1 || index > routeStops.length)
-  ) {
-    throw new Error('Analisis lintasan jalan menghasilkan urutan titik yang tidak valid.');
-  }
-
-  return orderedReports
-    .sort((first, second) => first.waypointIndex - second.waypointIndex)
-    .flatMap(({ reports: buildingReports }) => buildingReports);
-}
-
 async function createAutomaticAssignmentsNow() {
   if (!Number.isInteger(assignmentLoadPercent) || assignmentLoadPercent < 1 || assignmentLoadPercent > 100) {
     throw new Error('AUTO_ASSIGNMENT_LOAD_PERCENT harus berupa bilangan bulat antara 1 dan 100.');
+  }
+  if (!Number.isInteger(assignmentClusterRadiusMeters) || assignmentClusterRadiusMeters < 1) {
+    throw new Error('AUTO_ASSIGNMENT_CLUSTER_RADIUS_METERS harus berupa bilangan bulat lebih dari 0.');
   }
 
   const [pendingReports, availableVehicles] = await Promise.all([
@@ -379,29 +385,39 @@ async function createAutomaticAssignmentsNow() {
   ]);
   const remainingReports = [...pendingReports];
   const createdAssignments = [];
+  const disposalLocations = await getActiveDisposalLocations();
+  if (disposalLocations.length === 0) {
+    console.warn('Penugasan otomatis ditunda karena belum ada lokasi pembuangan aktif.');
+    return createdAssignments;
+  }
 
   for (const vehicle of availableVehicles) {
-    let totalBags = 0;
-    const selectedReports = [];
     const vehicleCapacity = Math.min(vehicle.kapasitas_maks_kantong, maxBentorCapacity);
-    for (const report of remainingReports) {
-      if (totalBags + report.jumlah_kantong <= vehicleCapacity) {
-        selectedReports.push(report);
-        totalBags += report.jumlah_kantong;
-      }
-    }
     const minimumLoad = Math.ceil(vehicleCapacity * assignmentLoadPercent / 100);
+    const { reports: selectedReports, totalBags } = selectReportsForVehicle(
+      remainingReports,
+      vehicleCapacity,
+      minimumLoad,
+      assignmentClusterRadiusMeters,
+    );
     if (totalBags < minimumLoad || selectedReports.length === 0) continue;
 
-    const orderedReports = await orderByShortestRoadRoute(selectedReports);
+    const { orderedReports, disposal } = await planShortestRoadRoute(selectedReports, disposalLocations);
+    if (!disposal) {
+      throw new Error('Lokasi pembuangan tujuan tidak berhasil ditentukan untuk penugasan.');
+    }
     const taskId = `TRX-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
     const assignment = await prisma.$transaction(async (transaction) => {
       const task = await transaction.penugasanPengangkutan.create({
         data: {
           id_penugasan: taskId,
           id_bentor: vehicle.id_bentor,
+          id_lokasi_tpa_target: disposal.id,
           total_rencana_kantong: totalBags,
-          nama_lokasi_tpa_target: disposalName,
+          nama_lokasi_tpa_target: disposal.name,
+          koordinat_lat_tpa_target: disposal.latitude,
+          koordinat_long_tpa_target: disposal.longitude,
+          radius_geofence_tpa_target: disposal.radiusMeters,
           status_tugas: 'Menunggu Sopir',
           detail_penugasan: {
             create: orderedReports.map((report, index) => ({
@@ -554,18 +570,132 @@ function generateAutomaticAssignments() {
   return generation;
 }
 
+async function regenerateAssignmentsAfterDisposalChange() {
+  try {
+    if ((await getActiveDisposalLocations()).length === 0) {
+      return {
+        assignmentsCreated: 0,
+        assignmentWarning: 'Lokasi tersimpan, tetapi belum ada lokasi pembuangan yang aktif.',
+      };
+    }
+    const assignments = await generateAutomaticAssignments();
+    return { assignmentsCreated: assignments.length, assignmentWarning: null };
+  } catch (error) {
+    console.error('Lokasi pembuangan tersimpan, tetapi penugasan otomatis gagal dibuat:', error);
+    return {
+      assignmentsCreated: 0,
+      assignmentWarning: 'Lokasi tersimpan, tetapi penugasan belum dapat dibuat. Periksa rute jalan dan laporan yang menunggu.',
+    };
+  }
+}
+
 app.get('/api/health', (_request, response) => response.json({ status: 'ok', service: 'SIPES UNAND API' }));
 
 app.get('/api/config', requireAuth, (_request, response) => {
-  const hasValidDisposal = hasDisposalCoordinates
-    && Number.isFinite(disposalRadiusMeters)
-    && disposalRadiusMeters > 0;
-  response.json({
-    assignmentLoadPercent,
-    officialDisposal: hasValidDisposal
-      ? { name: disposalName, latitude: disposalLatitude, longitude: disposalLongitude, radiusMeters: disposalRadiusMeters }
-      : null,
-  });
+  getActiveDisposalLocations()
+    .then((locations) => {
+      response.json({
+        assignmentLoadPercent,
+        officialDisposal: locations[0] || null,
+        disposalLocations: locations,
+      });
+    })
+    .catch((error) => response.status(500).json({ error: error.message }));
+});
+
+app.get('/api/admin/disposal-locations', requireAuth, allowRoles('admin'), async (_request, response, next) => {
+  try {
+    const locations = await prisma.lokasiPembuangan.findMany({ orderBy: { nama_lokasi: 'asc' } });
+    response.json({ locations });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/admin/disposal-locations', requireAuth, allowRoles('admin'), async (request, response, next) => {
+  try {
+    const name = String(request.body?.name || '').trim();
+    const address = String(request.body?.address || '').trim();
+    const latitude = Number(request.body?.latitude);
+    const longitude = Number(request.body?.longitude);
+    const radiusMeters = Number(request.body?.radiusMeters);
+    const active = request.body?.active === undefined ? true : request.body.active;
+    if (!name) throw Object.assign(new Error('Nama lokasi pembuangan wajib diisi.'), { status: 400 });
+    if (address.length > 500) throw Object.assign(new Error('Alamat lokasi maksimal 500 karakter.'), { status: 400 });
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      throw Object.assign(new Error('Latitude tidak valid.'), { status: 400 });
+    }
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw Object.assign(new Error('Longitude tidak valid.'), { status: 400 });
+    }
+    if (!Number.isInteger(radiusMeters) || radiusMeters < 1) {
+      throw Object.assign(new Error('Radius geofence harus berupa bilangan bulat lebih dari 0.'), { status: 400 });
+    }
+    if (typeof active !== 'boolean') throw Object.assign(new Error('Status lokasi harus bernilai aktif atau nonaktif.'), { status: 400 });
+    const location = await prisma.lokasiPembuangan.create({
+      data: {
+        id_lokasi: `TPA-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
+        nama_lokasi: name,
+        alamat: address || null,
+        koordinat_lat: latitude,
+        koordinat_long: longitude,
+        radius_geofence: radiusMeters,
+        aktif: active,
+      },
+    });
+    const generation = await regenerateAssignmentsAfterDisposalChange();
+    response.status(201).json({ location, ...generation });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.patch('/api/admin/disposal-locations/:id', requireAuth, allowRoles('admin'), async (request, response, next) => {
+  try {
+    const current = await prisma.lokasiPembuangan.findUnique({ where: { id_lokasi: request.params.id } });
+    if (!current) throw Object.assign(new Error('Lokasi pembuangan tidak ditemukan.'), { status: 404 });
+    const name = request.body?.name === undefined ? current.nama_lokasi : String(request.body.name).trim();
+    const address = request.body?.address === undefined ? current.alamat : String(request.body.address).trim();
+    const latitude = request.body?.latitude === undefined ? current.koordinat_lat : Number(request.body.latitude);
+    const longitude = request.body?.longitude === undefined ? current.koordinat_long : Number(request.body.longitude);
+    const radiusMeters = request.body?.radiusMeters === undefined ? current.radius_geofence : Number(request.body.radiusMeters);
+    const active = request.body?.active === undefined ? current.aktif : request.body.active;
+    if (!name) throw Object.assign(new Error('Nama lokasi pembuangan wajib diisi.'), { status: 400 });
+    if (address && address.length > 500) throw Object.assign(new Error('Alamat lokasi maksimal 500 karakter.'), { status: 400 });
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw Object.assign(new Error('Koordinat lokasi pembuangan tidak valid.'), { status: 400 });
+    }
+    if (!Number.isInteger(radiusMeters) || radiusMeters < 1) {
+      throw Object.assign(new Error('Radius geofence harus berupa bilangan bulat lebih dari 0.'), { status: 400 });
+    }
+    if (typeof active !== 'boolean') throw Object.assign(new Error('Status lokasi harus bernilai aktif atau nonaktif.'), { status: 400 });
+    const location = await prisma.lokasiPembuangan.update({
+      where: { id_lokasi: request.params.id },
+      data: {
+        nama_lokasi: name,
+        alamat: address || null,
+        koordinat_lat: latitude,
+        koordinat_long: longitude,
+        radius_geofence: radiusMeters,
+        aktif: active,
+      },
+    });
+    const generation = await regenerateAssignmentsAfterDisposalChange();
+    response.json({ location, ...generation });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/admin/disposal-locations/:id', requireAuth, allowRoles('admin'), async function deleteDisposalLocation(request, response, next) {
+  try {
+    const location = await prisma.lokasiPembuangan.findUnique({ where: { id_lokasi: request.params.id } });
+    if (!location) throw Object.assign(new Error('Lokasi pembuangan tidak ditemukan.'), { status: 404 });
+    await prisma.lokasiPembuangan.delete({ where: { id_lokasi: request.params.id } });
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get('/api/push/config', requireAuth, allowRoles('sopir_bentor'), (_request, response) => {
@@ -766,19 +896,16 @@ app.post('/api/auth/profile/photo', requireAuth, uploadProfilePhoto, async (requ
       response.status(404).json({ error: 'Akun tidak lagi tersedia.' });
       return;
     }
+    const newPhotoUrl = await attachmentUrl(request, 'profil');
     const updatedUser = await prisma.pengguna.update({
       where: { id_pengguna: request.user.id },
-      data: { foto_profil: attachmentUrl(request) },
+      data: { foto_profil: newPhotoUrl },
     });
     const previousPhoto = user.foto_profil;
-    if (previousPhoto?.startsWith('/uploads/profil/')) {
-      const previousPath = path.resolve(uploadDirectory, previousPhoto.slice('/uploads/'.length));
-      const relativePath = path.relative(uploadDirectory, previousPath);
-      if (relativePath && !relativePath.startsWith('..') && !path.isAbsolute(relativePath)) {
-        await fsPromises.unlink(previousPath).catch((error) => {
-          if (error.code !== 'ENOENT') console.error('Failed to remove replaced profile photo:', error);
-        });
-      }
+    if (previousPhoto) {
+      await deleteAttachment(previousPhoto).catch((error) => {
+        console.error('Failed to remove replaced profile photo:', error);
+      });
     }
     response.json({ user: publicUser(updatedUser) });
   } catch (error) {
@@ -1085,7 +1212,11 @@ app.post(
   uploadReport,
   async (request, response, next) => {
     try {
-      if (request.file) await validateUpload(request.file, imageAndDocumentTypes);
+      if (!request.file) {
+        response.status(400).json({ error: 'Foto kondisi sampah wajib dilampirkan.' });
+        return;
+      }
+      await validateUpload(request.file, imageTypes);
       const buildingId = String(request.body.id_gedung || '');
       const bags = validateInteger(request.body.jumlah_kantong, 'Jumlah kantong', { max: 500 });
       const condition = String(request.body.kondisi_sampah || '');
@@ -1110,6 +1241,7 @@ app.post(
         response.status(400).json({ error: `Jumlah melebihi kapasitas maksimal bentor (${reportCapacityLimit} kantong). Bagi volume menjadi beberapa laporan.` });
         return;
       }
+      const photoUrl = await attachmentUrl(request, 'laporan');
       const report = await prisma.laporanSampah.create({
         data: {
           id_laporan: `LAP-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
@@ -1118,17 +1250,23 @@ app.post(
           jumlah_kantong: bags,
           kondisi_sampah: condition,
           catatan: String(request.body.catatan || '').trim() || null,
-          url_foto_sampah: attachmentUrl(request),
+          url_foto_sampah: photoUrl,
           status_laporan: 'Menunggu Akumulasi',
         },
       });
-      await expireOverdueAssignments();
-      await generateAutomaticAssignments();
+      let assignmentWarning = null;
+      try {
+        await expireOverdueAssignments();
+        await generateAutomaticAssignments();
+      } catch (error) {
+        console.error('Laporan berhasil disimpan, tetapi penugasan otomatis belum dapat dibuat:', error);
+        assignmentWarning = 'Laporan berhasil disimpan, tetapi penugasan otomatis belum dapat dibuat. Laporan tetap menunggu dan akan dicoba kembali.';
+      }
       const currentReport = await prisma.laporanSampah.findUnique({
         where: { id_laporan: report.id_laporan },
         include: reportInclude(),
       });
-      response.status(201).json({ report: currentReport });
+      response.status(201).json({ report: currentReport, assignmentWarning });
     } catch (error) {
       next(error);
     }
@@ -1320,6 +1458,7 @@ app.post(
         return;
       }
       const actualBags = validateInteger(request.body.jumlah_kantong_aktual, 'Jumlah kantong aktual', { min: 0, max: 10000 });
+      const photoUrl = await attachmentUrl(request, 'penjemputan');
       const result = await prisma.$transaction(async (transaction) => {
         const stillActive = await transaction.penugasanPengangkutan.updateMany({
           where: {
@@ -1345,7 +1484,7 @@ app.post(
             id_log_jemput: `JMP-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
             id_detail: detail.id_detail,
             jumlah_kantong_aktual: actualBags,
-            url_foto_jemput: attachmentUrl(request),
+            url_foto_jemput: photoUrl,
             catatan: String(request.body.catatan || '').trim() || null,
           },
         });
@@ -1422,26 +1561,39 @@ app.post(
         response.status(400).json({ error: 'Lokasi GPS tidak valid. Izinkan akses lokasi lalu coba lagi.' });
         return;
       }
-      const hasOfficialDisposal = Number.isFinite(disposalLatitude)
-        && Number.isFinite(disposalLongitude)
-        && disposalLatitude >= -90
-        && disposalLatitude <= 90
-        && disposalLongitude >= -180
-        && disposalLongitude <= 180
-        && Number.isFinite(disposalRadiusMeters)
-        && disposalRadiusMeters > 0;
+      const disposalLocations = await getActiveDisposalLocations();
+      const targetLocation = disposalLocations.find((location) =>
+        location.id === task.id_lokasi_tpa_target,
+      ) || disposalLocations.find((location) =>
+        location.name === task.nama_lokasi_tpa_target
+        && (task.koordinat_lat_tpa_target === null || location.latitude === task.koordinat_lat_tpa_target)
+        && (task.koordinat_long_tpa_target === null || location.longitude === task.koordinat_long_tpa_target),
+      ) || disposalLocations.find((location) => location.name === task.nama_lokasi_tpa_target)
+        || disposalLocations[0]
+        || null;
+      const targetLatitude = task.koordinat_lat_tpa_target ?? targetLocation?.latitude ?? disposalLatitude;
+      const targetLongitude = task.koordinat_long_tpa_target ?? targetLocation?.longitude ?? disposalLongitude;
+      const targetRadiusMeters = task.radius_geofence_tpa_target ?? targetLocation?.radiusMeters ?? disposalRadiusMeters;
+      const hasOfficialDisposal = Number.isFinite(targetLatitude)
+        && Number.isFinite(targetLongitude)
+        && targetLatitude >= -90
+        && targetLatitude <= 90
+        && targetLongitude >= -180
+        && targetLongitude <= 180
+        && Number.isFinite(targetRadiusMeters)
+        && targetRadiusMeters > 0;
       if (!hasOfficialDisposal) {
         discardUpload(request);
-        response.status(503).json({ error: 'Koordinat resmi PPST UNAND belum dikonfigurasi. Hubungi administrator SIPES.' });
+        response.status(503).json({ error: 'Koordinat lokasi pembuangan belum dikonfigurasi. Hubungi administrator SIPES.' });
         return;
       }
       const distanceFromDisposal = distanceMeters(
         { latitude, longitude },
-        { latitude: disposalLatitude, longitude: disposalLongitude },
+        { latitude: targetLatitude, longitude: targetLongitude },
       );
-      if (distanceFromDisposal > disposalRadiusMeters) {
+      if (distanceFromDisposal > targetRadiusMeters) {
         discardUpload(request);
-        response.status(400).json({ error: `Anda masih ${Math.round(distanceFromDisposal)} meter dari PPST UNAND. Selesaikan penugasan hanya dalam radius ${disposalRadiusMeters} meter.` });
+        response.status(400).json({ error: `Anda masih ${Math.round(distanceFromDisposal)} meter dari ${task.nama_lokasi_tpa_target}. Selesaikan penugasan hanya dalam radius ${targetRadiusMeters} meter.` });
         return;
       }
       const actualBags = validateInteger(request.body.jumlah_kantong, 'Jumlah kantong aktual', { min: 0, max: 10000 });
@@ -1454,6 +1606,7 @@ app.post(
         response.status(400).json({ error: 'Jumlah kantong yang dibuang tidak boleh melebihi jumlah yang dijemput atau kapasitas bentor.' });
         return;
       }
+      const proofPhotoUrl = await attachmentUrl(request, 'pembuangan');
       const result = await prisma.$transaction(async (transaction) => {
         const stillActive = await transaction.penugasanPengangkutan.updateMany({
           where: {
@@ -1467,16 +1620,28 @@ app.post(
         if (stillActive.count === 0) {
           throw Object.assign(new Error('Batas waktu penugasan telah habis. Tugas dilepas agar dapat diambil kembali.'), { status: 409 });
         }
-        const disposal = await transaction.logPembuanganAkhir.create({
-          data: {
+        const disposal = await transaction.logPembuanganAkhir.upsert({
+          where: { id_penugasan: task.id_penugasan },
+          create: {
             id_log_buang: `DIS-${crypto.randomBytes(8).toString('hex').toUpperCase()}`,
             id_penugasan: task.id_penugasan,
             waktu_buang: new Date(),
-            nama_lokasi_tpa: disposalName,
+            nama_lokasi_tpa: task.nama_lokasi_tpa_target,
             koordinat_lat_tpa: latitude,
             koordinat_long_tpa: longitude,
             jumlah_kantong_dibuang: actualBags,
-            url_foto_bukti_tpa: attachmentUrl(request),
+            url_foto_bukti_tpa: proofPhotoUrl,
+          },
+          update: {
+            waktu_buang: new Date(),
+            nama_lokasi_tpa: task.nama_lokasi_tpa_target,
+            koordinat_lat_tpa: latitude,
+            koordinat_long_tpa: longitude,
+            jumlah_kantong_dibuang: actualBags,
+            url_foto_bukti_tpa: proofPhotoUrl,
+            status_verifikasi: 'Menunggu Verifikasi',
+            id_admin_verifikator: null,
+            catatan_verifikasi: null,
           },
         });
         await transaction.armadaBentor.update({
@@ -1501,9 +1666,18 @@ app.patch('/api/pembuangan/:id/verifikasi', requireAuth, allowRoles('admin'), as
       response.status(400).json({ error: 'Status verifikasi tidak valid.' });
       return;
     }
+    const note = String(request.body?.catatan || '').trim();
+    if (status === 'Ditolak' && (note.length < 3 || note.length > 1000)) {
+      response.status(400).json({ error: 'Alasan penolakan wajib diisi (3–1000 karakter).' });
+      return;
+    }
     const disposal = await prisma.logPembuanganAkhir.findUnique({ where: { id_log_buang: request.params.id } });
     if (!disposal) {
       response.status(404).json({ error: 'Bukti pembuangan tidak ditemukan.' });
+      return;
+    }
+    if (disposal.status_verifikasi !== 'Menunggu Verifikasi') {
+      response.status(409).json({ error: 'Bukti ini sudah ditinjau.' });
       return;
     }
     const updated = await prisma.$transaction(async (transaction) => {
@@ -1512,7 +1686,7 @@ app.patch('/api/pembuangan/:id/verifikasi', requireAuth, allowRoles('admin'), as
         data: {
           status_verifikasi: status,
           id_admin_verifikator: request.user.id,
-          catatan_verifikasi: String(request.body?.catatan || '').trim() || null,
+          catatan_verifikasi: note || null,
         },
       });
       if (status === 'Terverifikasi') {
@@ -1523,6 +1697,25 @@ app.patch('/api/pembuangan/:id/verifikasi', requireAuth, allowRoles('admin'), as
         await transaction.laporanSampah.updateMany({
           where: { detail_penugasan: { some: { id_penugasan: disposal.id_penugasan } } },
           data: { status_laporan: 'Selesai' },
+        });
+      } else {
+        await transaction.penugasanPengangkutan.update({
+          where: { id_penugasan: disposal.id_penugasan },
+          data: {
+            status_tugas: 'Menuju Pembuangan',
+            batas_waktu: new Date(Date.now() + assignmentDurationMs),
+          },
+        });
+        const assignment = await transaction.penugasanPengangkutan.findUnique({
+          where: { id_penugasan: disposal.id_penugasan },
+          select: { id_bentor: true },
+        });
+        if (!assignment) {
+          throw Object.assign(new Error('Penugasan terkait bukti pembuangan tidak ditemukan.'), { status: 404 });
+        }
+        await transaction.armadaBentor.update({
+          where: { id_bentor: assignment.id_bentor },
+          data: { status_operasional: 'beroperasi' },
         });
       }
       return verified;
@@ -1674,10 +1867,13 @@ app.use((error, request, response, _next) => {
   discardUpload(request);
   if (error instanceof multer.MulterError) {
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
-    response.status(status).json({ error: status === 413 ? 'Ukuran file maksimal 8 MB.' : 'File tidak dapat diproses.' });
+    response.status(status).json({ error: status === 413 ? 'Ukuran file maksimal 4 MB.' : 'File tidak dapat diproses.' });
     return;
   }
-  if (error.message?.startsWith('Format file') || error.message?.startsWith('Bukti foto') || error.message?.startsWith('Foto profil')) {
+  if (error.message?.startsWith('Format file')
+    || error.message?.startsWith('Bukti foto')
+    || error.message?.startsWith('Foto profil')
+    || error.message?.startsWith('Foto laporan')) {
     response.status(400).json({ error: error.message });
     return;
   }
@@ -1697,25 +1893,29 @@ app.use((error, request, response, _next) => {
   response.status(500).json({ error: 'Terjadi kesalahan pada server. Silakan coba kembali.' });
 });
 
-const server = app.listen(port, () => {
-  console.log(`SIPES UNAND API berjalan di port ${port}`);
-  expireOverdueAssignments().then(() => generateAutomaticAssignments()).catch((error) => {
-    console.error('Gagal memproses penugasan saat backend dimulai:', error);
+if (process.env.VERCEL !== '1') {
+  const server = app.listen(port, () => {
+    console.log(`SIPES UNAND API berjalan di port ${port}`);
+    expireOverdueAssignments().then(() => generateAutomaticAssignments()).catch((error) => {
+      console.error('Gagal memproses penugasan saat backend dimulai:', error);
+    });
   });
-});
 
-const assignmentExpirationInterval = setInterval(() => {
-  expireOverdueAssignments().catch((error) => {
-    console.error('Gagal memproses batas waktu penugasan:', error);
-  });
-}, 15000);
-assignmentExpirationInterval.unref();
+  const assignmentExpirationInterval = setInterval(() => {
+    expireOverdueAssignments().catch((error) => {
+      console.error('Gagal memproses batas waktu penugasan:', error);
+    });
+  }, 15000);
+  assignmentExpirationInterval.unref();
 
-async function shutdown() {
-  clearInterval(assignmentExpirationInterval);
-  server.close();
-  await prisma.$disconnect();
+  async function shutdown() {
+    clearInterval(assignmentExpirationInterval);
+    server.close();
+    await prisma.$disconnect();
+  }
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+export default app;

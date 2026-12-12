@@ -25,7 +25,7 @@ Persyaratan: Node.js/npm dan Docker Desktop dengan Docker Compose aktif.
    ```powershell
    npm run dev
    ```
-   Buka `http://localhost:8080`; API tersedia di `http://localhost:8080/api/health`. Image aplikasi dibangun dari kode terkini. Setelah mengubah kode, hentikan (`Ctrl+C`) dan jalankan ulang `npm run dev` untuk membangun image baru.
+   Buka `http://localhost:8080`; API tersedia di `http://localhost:8080/api/health`. Dari perangkat lain yang terhubung ke jaringan Wi-Fi/hotspot yang sama, buka `http://<IP-komputer>:8080` (cari alamat IPv4 komputer dengan `ipconfig`, bukan `localhost`). Jika tidak bisa tersambung, izinkan Docker Desktop atau port TCP 8080 pada Windows Firewall untuk jaringan **Private**. Image aplikasi dibangun dari kode terkini. Setelah mengubah kode, hentikan (`Ctrl+C`) dan jalankan ulang `npm run dev` untuk membangun image baru.
    Jika build menampilkan `EIDLETIMEOUT` saat `npm ci`, tahap instalasi dependency sekarang memakai cache npm dan retry dengan timeout lebih panjang. Jalankan ulang `npm run dev`; bila masih gagal, periksa koneksi internet Docker Desktop ke `registry.npmjs.org:443`.
 4. Hentikan layanan dengan `Ctrl+C`. Data PostgreSQL dan foto tetap tersimpan di volume Docker. `npm run db:down` hanya menghentikan PostgreSQL.
 
@@ -47,26 +47,25 @@ Untuk menjalankan image produksi di latar belakang:
 npm run deploy:local
 ```
 
-Buka `http://localhost:8080`. Image otomatis menerapkan migrasi Prisma saat startup. Docker Compose menyimpan database dan foto di volume persisten. Perintah `docker compose --env-file backend/.env down` tidak menghapus volume; **jangan gunakan `down -v` kecuali memang ingin menghapus semua data**.
+Buka `http://localhost:8080`. Dari perangkat lain di jaringan yang sama, buka `http://<IP-komputer>:8080`; jika gagal, izinkan Docker Desktop atau port TCP 8080 pada Windows Firewall untuk jaringan **Private**. Image otomatis menerapkan migrasi Prisma saat startup. Docker Compose menyimpan database dan foto di volume persisten. Perintah `docker compose --env-file backend/.env down` tidak menghapus volume; **jangan gunakan `down -v` kecuali memang ingin menghapus semua data**.
 
-## Deployment publik: Vercel + Render + Neon
+## Deployment publik: Vercel + Neon + Supabase
 
-Arsitektur ini menempatkan frontend pada Vercel, backend Express pada Render, PostgreSQL pada Neon, dan berkas unggahan pada persistent disk Render. Backend tetap berjalan sebagai layanan persisten sehingga batas waktu penugasan dan berkas foto tidak bergantung pada filesystem sementara atau siklus hidup fungsi serverless. Aplikasi berada di subfolder `sipes-unand` pada repository; Blueprint Render tersedia di `sipes-unand/render.yaml`.
+Deployment memakai dua project Vercel pada repository ini: frontend Vite di `sipes-unand/frontend` dan Express API di `sipes-unand/backend`. Neon menyimpan PostgreSQL; Supabase Storage menyimpan foto. Express diekspor sebagai Vercel Function. Timer lokal 15 detik hanya berjalan di server persisten; pada Vercel, pemeriksaan batas waktu berjalan saat endpoint operasional dipanggil. Foto maksimal 4 MB agar sesuai batas request serverless.
 
-1. **Siapkan Neon.** Buat project dan database PostgreSQL. Salin connection string direct (bukan pooled) dengan SSL aktif; simpan sebagai `DATABASE_URL` di Render dan jangan masukkan ke Git.
-2. **Deploy frontend di Vercel.** Import repository, atur Root Directory ke `sipes-unand/frontend`, framework preset Vite, build command `npm run build`, dan output directory `dist`. Atur `VITE_API_URL` ke URL publik backend Render (contoh template ada di `sipes-unand/frontend/.env.example`). Vercel memberi hostname HTTPS seperti `nama-proyek.vercel.app`; catat origin tersebut tanpa path maupun garis miring di akhir.
-3. **Buat backend Render.** Buat Blueprint dari repository dan pilih file `sipes-unand/render.yaml`. Blueprint menyiapkan Docker Web Service, health check, dan persistent disk 1 GB untuk foto. Persistent disk memerlukan paket Render berbayar. Masukkan environment variables rahasia saat diminta:
-   - `DATABASE_URL`: direct connection string Neon.
+1. **Siapkan Neon.** Buat project PostgreSQL. Gunakan pooled connection string dengan SSL sebagai `DATABASE_URL` runtime. Untuk migrasi, gunakan connection string direct (bukan pooled) dengan `npm run prisma:deploy`; jangan simpan URL atau password di Git.
+2. **Siapkan Supabase Storage.** Buat bucket publik bernama `sipes-uploads`, izinkan MIME `image/jpeg`, `image/png`, dan `image/webp`, serta batasi ukuran objek hingga 4 MB. Bucket publik berarti foto dapat dilihat siapa pun yang memiliki URL. Salin Project URL dan service-role key; key rahasia hanya disimpan pada project API, jangan di frontend.
+3. **Deploy API di Vercel.** Buat project dari repository dan atur Root Directory `sipes-unand/backend`. Vercel mendeteksi Express dari `src/index.js`; Build Command `npm run build`. Atur environment:
+   - `DATABASE_URL`: Neon pooled connection string.
    - `JWT_SECRET`: nilai acak minimal 32 karakter; buat dengan `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
-   - `FRONTEND_ORIGIN`: origin Vercel, misalnya `https://nama-proyek.vercel.app`.
-   - `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY`: pasangan VAPID yang sama dan tetap untuk aplikasi. Private key hanya disimpan di environment Render; jangan masukkan ke Git atau Vercel.
-   - `VAPID_SUBJECT`: `mailto:` diikuti email kontak aktif, misalnya `mailto:admin@unand.ac.id`. Email pribadi juga dapat digunakan.
-   - `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_PASSWORD` (minimal 16 karakter), `INITIAL_ADMIN_NAME`, dan `INITIAL_ADMIN_PHONE`: kredensial bootstrap admin; gunakan password unik.
-4. **Seed pertama kali.** Setelah Render berstatus healthy dan migrasi otomatis selesai, buka Shell untuk service `sipes-api` dan jalankan `node src/prisma/seed.js`. Perintah ini mengisi referensi gedung/armada dan membuat admin awal pada database kosong. Setelah berhasil, hapus keempat variabel `INITIAL_ADMIN_*` dari environment Render agar password bootstrap tidak tertinggal.
-5. **Hubungkan frontend ke API.** Di Vercel Project Settings → Environment Variables, set `VITE_API_URL` ke URL publik Render, misalnya `https://sipes-api.onrender.com` (tanpa garis miring akhir), lalu redeploy. Foto profil dan bukti akan dimuat dari host API ini.
-6. **Uji sebelum operasional.** Buka URL Vercel, login dengan admin awal, daftarkan akun sopir beserta armadanya dan setujui pendaftaran tersebut. Login dari perangkat HTTPS dan aktifkan **Notifikasi tugas**. Pastikan izin browser diberikan. Uji satu laporan hingga notifikasi diterima; uji juga unggah foto dan pastikan foto tetap tersedia setelah service Render di-restart.
+   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET=sipes-uploads`.
+   - `FRONTEND_ORIGIN`: origin frontend Vercel setelah project frontend dibuat, misalnya `https://sipes-web.vercel.app`.
+   - `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY`: pasangan yang sama dan tetap untuk push notification; private key hanya di environment API. `VAPID_SUBJECT`: alamat `mailto:` kontak aktif.
+4. **Deploy frontend di Vercel.** Buat project kedua dari repository dengan Root Directory `sipes-unand/frontend`, framework Vite, Build Command `npm run build`, dan Output Directory `dist`. Atur `VITE_API_URL` ke origin project API, misalnya `https://sipes-api.vercel.app` tanpa garis miring akhir. Setelah mengetahui domain frontend, isi `FRONTEND_ORIGIN` pada API lalu redeploy API.
+5. **Migrasi dan seed database.** Jalankan `npm run prisma:deploy` dari folder backend menggunakan Neon direct URL, kemudian `node src/prisma/seed.js` untuk data referensi dan admin awal. Perintah seed hanya untuk database kosong. Data lokal dan foto lama tidak otomatis dipindahkan ke Neon/Supabase; buat dan verifikasi backup serta rencana migrasi sebelum memakai data operasional.
+6. **Uji deployment.** Periksa `https://sipes-api.vercel.app/api/health`, login dari domain frontend, lalu uji laporan, unggahan foto, pemilihan rute, penugasan, dan bukti pembuangan. Pastikan tidak ada service-role key di bundle frontend.
 
-Gunakan origin production Vercel di `FRONTEND_ORIGIN`; preview deployment Vercel yang berasal dari origin lain tidak diizinkan oleh CORS. Jika memakai domain sendiri, hubungkan di Vercel lalu perbarui `FRONTEND_ORIGIN` di Render ke origin domain HTTPS tersebut. Jangan membuka database Neon langsung ke publik, jangan membagikan secret di chat, dan siapkan backup database serta persistent disk sebelum data operasional dimasukkan.
+Jangan gunakan service-role key di frontend atau membagikan secret. Preview deployment Vercel dengan origin berbeda tidak diizinkan oleh CORS kecuali origin tersebut ditambahkan ke `FRONTEND_ORIGIN`.
 
 ## Deployment publik di VPS
 
@@ -115,11 +114,11 @@ Pastikan backup PostgreSQL dan volume foto dilakukan terpisah dan diuji sebelum 
 - **Sopir bentor:** saat mendaftar, sopir mengisi data armada yang terhubung ke akunnya. Setelah mengambil tugas, selesaikan perjalanan, konfirmasi jumlah aktual dan foto di setiap gedung, lalu kirim bukti pembuangan di PPST UNAND dalam waktu maksimal 3 jam. Jika batas waktu habis, tugas ditandai terlambat, sopir dan armada dilepas, lalu tugas tersedia kembali untuk diambil sopir.
 - **Admin:** kelola (tambah, lihat, ubah, dan hapus) data armada serta pengguna; pantau laporan, rute, posisi GPS sopir, bukti pengambilan, dan bukti pembuangan. Penghapusan akun menganonimkan identitas agar riwayat operasional tetap tersimpan.
 - **Penugasan:** tampil sebagai daftar ringkas. Peta, rute, dan informasi lengkap hanya dimuat setelah penugasan dipilih.
-- **Profil pengguna:** setiap pengguna dapat mengubah nama dan kontak, mengganti kata sandi, serta mengunggah foto profil JPG, PNG, atau WebP hingga 8 MB. Pengguna juga dapat menghapus akunnya dengan konfirmasi kata sandi.
+- **Profil pengguna:** setiap pengguna dapat mengubah nama dan kontak, mengganti kata sandi, serta mengunggah foto profil JPG, PNG, atau WebP hingga 4 MB. Pengguna juga dapat menghapus akunnya dengan konfirmasi kata sandi.
 
 Sebelum laporan, perubahan profil/foto, penghapusan akun, pendaftaran atau keputusan akses pengguna, dan perubahan status penugasan dikirim, aplikasi meminta konfirmasi. Pilih **Batal** untuk kembali tanpa menyimpan perubahan.
 
-Izinkan akses kamera dan lokasi pada peramban saat diminta. Kamera tersedia melalui `localhost` atau HTTPS. Foto dibatasi 8 MB, dikelompokkan menurut jenis dan bulan, dan disimpan di volume persisten Docker. Peta satelit memakai Esri World Imagery, peta jalan memakai OpenStreetMap, dan analisis serta garis rute jalan memakai layanan OSRM; semuanya membutuhkan koneksi internet. Peta dan rute penugasan tampil di halaman detail setelah penugasan dipilih. Gunakan pemilih layer di pojok kanan atas peta untuk beralih antara tampilan satelit dan peta jalan.
+Izinkan akses kamera dan lokasi pada peramban saat diminta. Kamera tersedia melalui `localhost` atau HTTPS. Foto dibatasi 4 MB dan dikelompokkan menurut jenis dan bulan. Pada deployment Docker, foto disimpan di volume persisten; pada deployment Vercel, foto disimpan di Supabase Storage. Peta satelit memakai Esri World Imagery, peta jalan memakai OpenStreetMap, dan analisis serta garis rute jalan memakai layanan OSRM; semuanya membutuhkan koneksi internet. Peta dan rute penugasan tampil di halaman detail setelah penugasan dipilih. Gunakan pemilih layer di pojok kanan atas peta untuk beralih antara tampilan satelit dan peta jalan.
 
 Pilihan gedung dan titik peta diambil dari tabel gedung. Data seed memuat Gedung Perkuliahan A–J; pastikan nama dan koordinat resmi sudah benar sebelum operasional agar laporan dan rute memakai lokasi yang sesuai.
 
@@ -137,17 +136,14 @@ Untuk mengaktifkannya di server:
 
 Di iPhone/iPad, web push tersedia pada iOS/iPadOS 16.4 atau lebih baru untuk aplikasi web yang sudah ditambahkan ke Layar Utama. Notifikasi push memerlukan koneksi internet dan dapat ditahan oleh pengaturan hemat baterai atau izin browser.
 
-Sebelum sopir dapat menyelesaikan perjalanan, isi koordinat PPST UNAND yang benar pada `backend\.env`:
+Lokasi pembuangan dikelola langsung pada tabel `LOKASI_PEMBUANGAN` di database, bukan dari UI admin. Setiap lokasi menyimpan nama, koordinat latitude/longitude, status aktif, dan radius geofence. Sistem membandingkan total jarak jalan dari titik awal kampus, seluruh titik penjemputan, hingga setiap lokasi aktif, lalu menyimpan tujuan terpendek pada penugasan. Koordinat dan radius tujuan disimpan sebagai snapshot agar peta serta validasi GPS sopir tetap konsisten walaupun data lokasi kemudian diubah.
 
 ```dotenv
 AUTO_ASSIGNMENT_LOAD_PERCENT=80
-OFFICIAL_DISPOSAL_NAME="PPST UNAND"
-OFFICIAL_DISPOSAL_LATITUDE=-0.915703
-OFFICIAL_DISPOSAL_LONGITUDE=100.463788
-OFFICIAL_DISPOSAL_RADIUS_METERS=100
+AUTO_ASSIGNMENT_CLUSTER_RADIUS_METERS=750
 ```
 
-Gedung A–J dan PPST UNAND menggunakan koordinat yang telah dikonfirmasi untuk SIPES.
+Penugasan mengutamakan laporan Mendesak, mengelompokkan gedung dalam radius yang dikonfigurasi, dan tidak melampaui kapasitas bentor. Nilai `OFFICIAL_DISPOSAL_NAME`, `OFFICIAL_DISPOSAL_LATITUDE`, `OFFICIAL_DISPOSAL_LONGITUDE`, dan `OFFICIAL_DISPOSAL_RADIUS_METERS` hanya menjadi fallback untuk database lama yang belum memiliki tabel lokasi pembuangan. Gedung A–J dan lokasi PPST awal menggunakan koordinat referensi SIPES.
 
 ## Teknologi
 

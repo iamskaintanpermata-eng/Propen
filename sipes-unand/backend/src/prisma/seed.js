@@ -121,6 +121,31 @@ async function main() {
     });
   }
 
+  const disposalLocations = [
+    {
+      id_lokasi: 'TPA-PPST-UNAND',
+      nama_lokasi: process.env.OFFICIAL_DISPOSAL_NAME || 'PPST UNAND',
+      alamat: 'Universitas Andalas',
+      koordinat_lat: Number(process.env.OFFICIAL_DISPOSAL_LATITUDE || -0.91542),
+      koordinat_long: Number(process.env.OFFICIAL_DISPOSAL_LONGITUDE || 100.45785),
+      radius_geofence: Number(process.env.OFFICIAL_DISPOSAL_RADIUS_METERS || 100),
+      aktif: true,
+    },
+  ];
+  for (const location of disposalLocations) {
+    await prisma.lokasiPembuangan.upsert({
+      where: { id_lokasi: location.id_lokasi },
+      create: location,
+      update: {
+        nama_lokasi: location.nama_lokasi,
+        alamat: location.alamat,
+        koordinat_lat: location.koordinat_lat,
+        koordinat_long: location.koordinat_long,
+        radius_geofence: location.radius_geofence,
+      },
+    });
+  }
+
   if (await prisma.pengguna.count() > 0) {
     console.log('Data referensi gedung dan armada diperbarui tanpa mengubah pengguna atau data operasional.');
     return;
