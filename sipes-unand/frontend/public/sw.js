@@ -1,11 +1,11 @@
 self.addEventListener('push', (event) => {
   const payload = event.data ? event.data.json() : {};
-  const title = payload.title || 'Penugasan baru dari SIPES';
+  const title = payload.title || 'Penugasan baru dari SIPS';
   const options = {
-    body: payload.body || 'Ada tugas pengangkutan sampah baru. Buka SIPES untuk melihat detail.',
+    body: payload.body || 'Ada tugas pengangkutan sampah baru. Buka SIPS untuk melihat detail.',
     icon: '/pwa-icon.svg',
     badge: '/pwa-icon.svg',
-    tag: payload.tag || 'sipes-assignment',
+    tag: payload.tag || 'sips-assignment',
     data: { url: payload.url || '/?page=Penugasan' },
   };
   event.waitUntil(self.registration.showNotification(title, options));

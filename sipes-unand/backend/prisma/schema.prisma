@@ -19,12 +19,14 @@ model Pengguna {
   peran         String   @map("peran") // 'admin', 'petugas_gedung', 'sopir_bentor'
   status_akun   String   @default("aktif") @map("status_akun")
   created_at    DateTime @default(now()) @map("created_at")
+  foto_profil   String?  @map("foto_profil")
 
   // Relasi
   laporan_dibuat         LaporanSampah[]         @relation("PetugasLaporan")
   penugasan_dikelola     PenugasanPengangkutan[] @relation("AdminPenugasan")
   penugasan_dikendarai   PenugasanPengangkutan[] @relation("SopirPenugasan")
   verifikasi_pembuangan  LogPembuanganAkhir[]    @relation("AdminVerifikator")
+  armada_dikelola        ArmadaBentor[]          @relation("PemilikArmada")
   langganan_push        LanggananPush[]
 
   @@map("PENGGUNA")
@@ -44,15 +46,30 @@ model Gedung {
   @@map("GEDUNG")
 }
 
+model LokasiPembuangan {
+  id_lokasi          String   @id @map("id_lokasi")
+  nama_lokasi        String   @map("nama_lokasi")
+  alamat             String?  @map("alamat")
+  koordinat_lat      Float    @map("koordinat_lat")
+  koordinat_long     Float    @map("koordinat_long")
+  radius_geofence    Int      @default(100) @map("radius_geofence")
+  aktif              Boolean  @default(true) @map("aktif")
+
+  @@map("LOKASI_PEMBUANGAN")
+}
+
 model ArmadaBentor {
   id_bentor               String   @id @map("id_bentor")
+  id_pemilik              String?  @map("id_pemilik")
   plat_nomor              String   @unique @map("plat_nomor")
   kapasitas_maks_kantong  Int      @map("kapasitas_maks_kantong")
-  status_operasional      String   @default("tersedia") @map("status_operasional") // 'tersedia', 'beroperasi', 'perbaikan'
+  status_operasional      String   @default("tersedia") @map("status_operasional") // 'tersedia', 'beroperasi', 'perbaikan', 'dihapus'
 
   // Relasi
+  pemilik                 Pengguna? @relation("PemilikArmada", fields: [id_pemilik], references: [id_pengguna], onDelete: SetNull)
   penugasan               PenugasanPengangkutan[]
 
+  @@index([id_pemilik])
   @@map("ARMADA_BENTOR")
 }
 
@@ -80,14 +97,20 @@ model PenugasanPengangkutan {
   id_admin               String?  @map("id_admin")
   id_sopir               String?  @map("id_sopir")
   id_bentor              String   @map("id_bentor")
+  id_lokasi_tpa_target   String?  @map("id_lokasi_tpa_target")
   tanggal_penugasan      DateTime @default(now()) @map("tanggal_penugasan")
+  waktu_diambil          DateTime? @map("waktu_diambil")
+  batas_waktu            DateTime? @map("batas_waktu")
   total_rencana_kantong  Int      @map("total_rencana_kantong")
   estimasi_jarak_km      Float?   @map("estimasi_jarak_km")
   nama_lokasi_tpa_target String   @default("TPA Kampus Unand") @map("nama_lokasi_tpa_target")
+  koordinat_lat_tpa_target  Float? @map("koordinat_lat_tpa_target")
+  koordinat_long_tpa_target Float? @map("koordinat_long_tpa_target")
+  radius_geofence_tpa_target Int? @map("radius_geofence_tpa_target")
   koordinat_lat_sopir    Float?   @map("koordinat_lat_sopir")
   koordinat_long_sopir   Float?   @map("koordinat_long_sopir")
   waktu_lokasi_sopir     DateTime? @map("waktu_lokasi_sopir")
-  status_tugas           String   @default("Menunggu Sopir") @map("status_tugas") // 'Menunggu Sopir', 'Diambil Sopir', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan', 'Menunggu Verifikasi', 'Terverifikasi'
+  status_tugas           String   @default("Menunggu Sopir") @map("status_tugas") // 'Menunggu Sopir', 'Terlambat', 'Diambil Sopir', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan', 'Menunggu Verifikasi', 'Terverifikasi'
 
   // Relasi
   admin                  Pengguna?            @relation("AdminPenugasan", fields: [id_admin], references: [id_pengguna])

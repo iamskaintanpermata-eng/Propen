@@ -6,7 +6,18 @@ export type User = {
   name: string
   role: UserRole
   phone: string
-  status: 'menunggu' | 'aktif' | 'ditolak'
+  status: 'menunggu' | 'aktif' | 'ditolak' | 'dihapus'
+  profilePhoto?: string | null
+}
+
+export type ApiVehicle = {
+  id_bentor: string
+  id_pemilik: string | null
+  plat_nomor: string
+  kapasitas_maks_kantong: number
+  status_operasional: string
+  pemilik: { id_pengguna: string; nama_lengkap: string; username: string } | null
+  penugasan: { id_penugasan: string; status_tugas: string }[]
 }
 
 export type Building = {
@@ -36,9 +47,15 @@ export type ApiAssignment = {
   id_penugasan: string
   id_sopir: string
   id_bentor: string
+  id_lokasi_tpa_target: string | null
   tanggal_penugasan: string
+  waktu_diambil: string | null
+  batas_waktu: string | null
   total_rencana_kantong: number
   nama_lokasi_tpa_target: string
+  koordinat_lat_tpa_target: number | null
+  koordinat_long_tpa_target: number | null
+  radius_geofence_tpa_target: number | null
   status_tugas: string
   koordinat_lat_sopir: number | null
   koordinat_long_sopir: number | null
@@ -62,15 +79,20 @@ export type ApiAssignment = {
     jumlah_kantong_dibuang: number
     url_foto_bukti_tpa: string
     status_verifikasi: string
+    catatan_verifikasi: string | null
   } | null
 }
 
 export type OfficialDisposal = {
+  id: string
   name: string
+  address: string | null
   latitude: number
   longitude: number
   radiusMeters: number
 }
+
+const apiBaseUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
 
 export async function apiRequest<T>(
   path: string,
@@ -85,9 +107,9 @@ export async function apiRequest<T>(
 
   let response: Response
   try {
-    response = await fetch(path, { ...init, headers })
+    response = await fetch(apiUrl(path), { ...init, headers })
   } catch {
-    throw new Error('Tidak dapat terhubung ke server SIPES. Periksa koneksi internet atau coba lagi.')
+    throw new Error('Tidak dapat terhubung ke server SIPS. Periksa koneksi internet atau coba lagi.')
   }
 
   const payload = await response.json().catch(() => ({})) as { error?: string }
@@ -96,5 +118,6 @@ export async function apiRequest<T>(
 }
 
 export function apiUrl(path: string) {
-  return path.startsWith('http') ? path : path
+  if (/^https?:\/\//i.test(path) || !apiBaseUrl) return path
+  return `${apiBaseUrl}${path.startsWith('/') ? path : `/${path}`}`
 }

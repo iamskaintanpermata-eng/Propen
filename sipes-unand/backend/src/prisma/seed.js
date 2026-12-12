@@ -107,8 +107,8 @@ async function main() {
   }
 
   const vehicles = [
-    { id_bentor: 'BTR-01', plat_nomor: 'BA 3421 QW', kapasitas_maks_kantong: 50, status_operasional: 'tersedia' },
-    { id_bentor: 'BTR-02', plat_nomor: 'BA 5612 QA', kapasitas_maks_kantong: 60, status_operasional: 'tersedia' },
+    { id_bentor: 'BTR-01', plat_nomor: 'BA 3421 QW', kapasitas_maks_kantong: 20, status_operasional: 'tersedia' },
+    { id_bentor: 'BTR-02', plat_nomor: 'BA 5612 QA', kapasitas_maks_kantong: 20, status_operasional: 'tersedia' },
   ];
   for (const vehicle of vehicles) {
     await prisma.armadaBentor.upsert({
@@ -117,6 +117,31 @@ async function main() {
       update: {
         plat_nomor: vehicle.plat_nomor,
         kapasitas_maks_kantong: vehicle.kapasitas_maks_kantong,
+      },
+    });
+  }
+
+  const disposalLocations = [
+    {
+      id_lokasi: 'TPA-PPST-UNAND',
+      nama_lokasi: process.env.OFFICIAL_DISPOSAL_NAME || 'PPST UNAND',
+      alamat: 'Universitas Andalas',
+      koordinat_lat: Number(process.env.OFFICIAL_DISPOSAL_LATITUDE || -0.91542),
+      koordinat_long: Number(process.env.OFFICIAL_DISPOSAL_LONGITUDE || 100.45785),
+      radius_geofence: Number(process.env.OFFICIAL_DISPOSAL_RADIUS_METERS || 100),
+      aktif: true,
+    },
+  ];
+  for (const location of disposalLocations) {
+    await prisma.lokasiPembuangan.upsert({
+      where: { id_lokasi: location.id_lokasi },
+      create: location,
+      update: {
+        nama_lokasi: location.nama_lokasi,
+        alamat: location.alamat,
+        koordinat_lat: location.koordinat_lat,
+        koordinat_long: location.koordinat_long,
+        radius_geofence: location.radius_geofence,
       },
     });
   }

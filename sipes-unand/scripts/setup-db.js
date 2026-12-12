@@ -7,6 +7,7 @@ const composeArgs = ['compose', '--env-file', 'backend/.env'];
 const projectDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const commands = [
   ['up', '-d', 'db'],
+  ['exec', '-T', 'db', 'sh', '/docker-entrypoint-initdb.d/01-app-user.sh'],
   [
     'run',
     '--build',

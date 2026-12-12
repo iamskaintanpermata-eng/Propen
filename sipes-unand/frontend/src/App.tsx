@@ -25,6 +25,7 @@ import {
   MoreHorizontal,
   PackageCheck,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Truck,
@@ -32,8 +33,8 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import type { ApiAssignment, ApiReport, Building, OfficialDisposal, User, UserRole } from './api'
-import { apiRequest } from './api'
+import type { ApiAssignment, ApiReport, ApiVehicle, Building, OfficialDisposal, User, UserRole } from './api'
+import { apiRequest, apiUrl } from './api'
 import MapPanel from './MapPanel'
 import type { MapBuilding } from './MapPanel'
 import 'leaflet/dist/leaflet.css'
@@ -53,6 +54,7 @@ type Report = {
   reporter: string
   attachment: string | null
 }
+
 type DashboardStats = { totalReports: number; waiting: number; assigned: number; completed: number; activeTasks: number; verifiedDisposals: number }
 type Disposal = {
   id_log_buang: string
@@ -62,12 +64,37 @@ type Disposal = {
   jumlah_kantong_dibuang: number
   url_foto_bukti_tpa: string
   status_verifikasi: string
+  catatan_verifikasi: string | null
   waktu_buang: string
   penugasan: ApiAssignment
 }
-type Vehicle = { id_bentor: string; plat_nomor: string; kapasitas_maks_kantong: number; status_operasional: string }
+type Vehicle = ApiVehicle
 type AttachmentPreview = { url: string; title: string }
-type ManagedUser = User & { createdAt: string }
+type ManagedUser = User & {
+  createdAt: string
+  vehicles: { id_bentor: string; plat_nomor: string; status_operasional: string }[]
+}
+type ManagedUserInput = {
+  username: string
+  name: string
+  phone: string
+  role: UserRole
+  status: 'aktif' | 'menunggu' | 'ditolak'
+  password: string
+}
+type VehicleInput = {
+  id_pemilik: string | null
+  plat_nomor: string
+  kapasitas_maks_kantong: number
+  status_operasional: 'tersedia' | 'perbaikan'
+}
+type PendingConfirmation = {
+  title: string
+  description: string
+  confirmLabel: string
+  action: () => void | Promise<void>
+  dangerous?: boolean
+}
 
 const todayLabel = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())
 const allPages: { label: Page; icon: LucideIcon; roles: UserRole[] }[] = [
@@ -98,6 +125,28 @@ function displayReport(report: ApiReport): Report {
   }
 }
 
+function resolveAssignmentDisposal(
+  assignment: ApiAssignment,
+  locations: OfficialDisposal[],
+  fallback: OfficialDisposal | null,
+): OfficialDisposal | null {
+  const configuredLocation = locations.find((location) => location.id === assignment.id_lokasi_tpa_target)
+    || locations.find((location) => location.name === assignment.nama_lokasi_tpa_target
+      && location.latitude === assignment.koordinat_lat_tpa_target
+      && location.longitude === assignment.koordinat_long_tpa_target)
+  if (assignment.koordinat_lat_tpa_target !== null && assignment.koordinat_long_tpa_target !== null) {
+    return {
+      id: assignment.id_lokasi_tpa_target || configuredLocation?.id || 'assignment-target',
+      name: assignment.nama_lokasi_tpa_target,
+      address: configuredLocation?.address || null,
+      latitude: assignment.koordinat_lat_tpa_target,
+      longitude: assignment.koordinat_long_tpa_target,
+      radiusMeters: assignment.radius_geofence_tpa_target ?? configuredLocation?.radiusMeters ?? fallback?.radiusMeters ?? 100,
+    }
+  }
+  return configuredLocation || fallback
+}
+
 function vapidKeyToBytes(key: string) {
   const padding = '='.repeat((4 - key.length % 4) % 4)
   const base64 = (key + padding).replace(/-/g, '+').replace(/_/g, '/')
@@ -117,6 +166,7 @@ function App() {
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([])
   const [disposals, setDisposals] = useState<Disposal[]>([])
   const [officialDisposal, setOfficialDisposal] = useState<OfficialDisposal | null>(null)
+  const [disposalLocations, setDisposalLocations] = useState<OfficialDisposal[]>([])
   const [stats, setStats] = useState<DashboardStats>({ totalReports: 0, waiting: 0, assigned: 0, completed: 0, activeTasks: 0, verifiedDisposals: 0 })
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('Semua status')
@@ -126,6 +176,7 @@ function App() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
+  const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [reportPhoto, setReportPhoto] = useState<File | null>(null)
@@ -133,6 +184,7 @@ function App() {
   const [collectionPhoto, setCollectionPhoto] = useState<File | null>(null)
   const [collectionDetail, setCollectionDetail] = useState<{ assignmentId: string; detailId: string; building: string } | null>(null)
   const [driverPosition, setDriverPosition] = useState<{ latitude: number; longitude: number } | null>(null)
+  const [focusedAssignmentId, setFocusedAssignmentId] = useState<string | null>(null)
   const [pushStatus, setPushStatus] = useState<'loading' | 'disabled' | 'permission-needed' | 'denied' | 'enabled' | 'error'>('loading')
   const [pushPublicKey, setPushPublicKey] = useState('')
   const [pushBusy, setPushBusy] = useState(false)
@@ -176,7 +228,7 @@ function App() {
       apiRequest<{ buildings: Building[] }>('/api/gedung', token),
       apiRequest<{ assignments: ApiAssignment[] }>('/api/penugasan', token),
       apiRequest<{ disposals: Disposal[] }>('/api/riwayat', token),
-      apiRequest<{ officialDisposal: OfficialDisposal | null }>('/api/config', token),
+      apiRequest<{ officialDisposal: OfficialDisposal | null; disposalLocations: OfficialDisposal[] }>('/api/config', token),
       optionalFleetRequest,
       optionalUsersRequest,
     ]).then(([dashboard, reportResult, buildingResult, assignmentResult, historyResult, configResult, fleetResult, userResult]) => {
@@ -187,6 +239,7 @@ function App() {
       setAssignments(assignmentResult.assignments)
       setDisposals(historyResult.disposals)
       setOfficialDisposal(configResult.officialDisposal)
+      setDisposalLocations(configResult.disposalLocations)
       setVehicles(fleetResult.vehicles)
       setManagedUsers(userResult.users)
     }).catch((cause: Error) => {
@@ -276,10 +329,10 @@ function App() {
   }, [token, activeDriverAssignmentId])
 
   useEffect(() => {
-    if (user?.role !== 'admin' || activePage !== 'Penugasan') return
-    const intervalId = window.setInterval(() => setRefreshKey((current) => current + 1), 20000)
+    if (activePage !== 'Penugasan') return
+    const intervalId = window.setInterval(() => setRefreshKey((current) => current + 1), 15000)
     return () => window.clearInterval(intervalId)
-  }, [user?.role, activePage])
+  }, [activePage])
 
   const filteredReports = useMemo(() => reports.filter((report) => {
     const matchesSearch = `${report.id} ${report.building} ${report.reporter}`.toLowerCase().includes(search.toLowerCase())
@@ -293,6 +346,17 @@ function App() {
 
   function refresh() {
     setRefreshKey((current) => current + 1)
+  }
+
+  function requestConfirmation(pending: PendingConfirmation) {
+    setConfirmation(pending)
+  }
+
+  function confirmPendingAction() {
+    if (!confirmation) return
+    const { action } = confirmation
+    setConfirmation(null)
+    void Promise.resolve().then(action).catch((cause: Error) => setError(cause.message))
   }
 
   async function togglePushNotifications() {
@@ -349,9 +413,12 @@ function App() {
     setAssignments([])
     setBuildings([])
     setVehicles([])
+    setManagedUsers([])
     setDisposals([])
     setOfficialDisposal(null)
+    setDisposalLocations([])
     setDriverPosition(null)
+    setFocusedAssignmentId(null)
     setPushStatus('loading')
     setPushPublicKey('')
     setPushError('')
@@ -371,18 +438,29 @@ function App() {
     setActivePage(nextUser.role === 'sopir_bentor' ? 'Penugasan' : 'Ringkasan')
   }
 
-  async function submitReport(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submitReport(form: FormData) {
+    requestConfirmation({
+      title: 'Kirim laporan sampah?',
+      description: 'Laporan akan disimpan dan digunakan untuk pemantauan serta penugasan pengangkutan.',
+      confirmLabel: 'Kirim laporan',
+      action: () => saveReport(form),
+    })
+  }
+
+  async function saveReport(form: FormData) {
     if (!token) return
+    if (!reportPhoto) {
+      setModalError('Foto kondisi sampah wajib diambil sebelum laporan dikirim.')
+      return
+    }
     try {
-      const form = new FormData(event.currentTarget)
-      if (reportPhoto) form.set('lampiran', reportPhoto)
-      await apiRequest('/api/laporan', token, { method: 'POST', body: form })
+      form.set('lampiran', reportPhoto)
+      const result = await apiRequest<{ assignmentWarning: string | null }>('/api/laporan', token, { method: 'POST', body: form })
       setModal(null)
       setReportPhoto(null)
       setModalError('')
       setActivePage('Laporan sampah')
-      notify('Laporan berhasil disimpan.')
+      notify(result.assignmentWarning || 'Laporan berhasil disimpan.')
       refresh()
     } catch (cause) {
       setModalError((cause as Error).message)
@@ -393,7 +471,19 @@ function App() {
     if (!token) return
     try {
       await apiRequest(`/api/penugasan/${encodeURIComponent(assignmentId)}/ambil`, token, { method: 'PATCH' })
-      notify('Penugasan berhasil diambil. Periksa titik jemput sebelum menjalankannya.')
+      setFocusedAssignmentId(assignmentId)
+      setActivePage('Penugasan')
+      setDriverPosition(null)
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => setDriverPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+          () => setError('Lokasi GPS tidak tersedia. Rute tetap dapat dilihat, tetapi titik awal memakai lokasi kampus.'),
+          { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 },
+        )
+      } else {
+        setError('Peramban tidak mendukung GPS. Rute tetap dapat dilihat, tetapi titik awal memakai lokasi kampus.')
+      }
+      notify('Penugasan diambil. Peta rute dibuka dengan urutan titik yang dioptimalkan.')
       refresh()
     } catch (cause) {
       setError((cause as Error).message)
@@ -414,15 +504,22 @@ function App() {
     }
   }
 
-  async function submitCollection(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submitCollection(form: FormData) {
+    requestConfirmation({
+      title: 'Konfirmasi pengambilan sampah?',
+      description: `Jumlah dan bukti pengambilan dari ${collectionDetail?.building || 'gedung'} akan disimpan.`,
+      confirmLabel: 'Konfirmasi pengambilan',
+      action: () => saveCollection(form),
+    })
+  }
+
+  async function saveCollection(form: FormData) {
     if (!token || !collectionDetail) return
     if (!collectionPhoto) {
       setModalError('Ambil foto bukti pengambilan sebelum mengonfirmasi.')
       return
     }
     try {
-      const form = new FormData(event.currentTarget)
       form.set('foto', collectionPhoto)
       await apiRequest(
         `/api/penugasan/${encodeURIComponent(collectionDetail.assignmentId)}/penjemputan/${encodeURIComponent(collectionDetail.detailId)}`,
@@ -440,15 +537,22 @@ function App() {
     }
   }
 
-  async function submitProof(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function submitProof(form: FormData) {
+    requestConfirmation({
+      title: 'Selesaikan penugasan?',
+      description: 'Bukti pembuangan dan lokasi GPS akan dikirim untuk verifikasi admin.',
+      confirmLabel: 'Kirim bukti',
+      action: () => saveProof(form),
+    })
+  }
+
+  async function saveProof(form: FormData) {
     if (!token || !proofAssignment) return
     if (!proofPhoto) {
       setModalError('Ambil foto bukti pembuangan dengan kamera sebelum mengirim.')
       return
     }
     try {
-      const form = new FormData(event.currentTarget)
       form.set('foto', proofPhoto)
       const position = await new Promise<GeolocationPosition>((resolve, reject) => {
         if (!navigator.geolocation) {
@@ -484,6 +588,16 @@ function App() {
     }
   }
 
+  async function rejectDisposal(disposalId: string, note: string) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest(`/api/pembuangan/${encodeURIComponent(disposalId)}/verifikasi`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'Ditolak', catatan: note }),
+    })
+    notify('Bukti ditolak. Sopir dapat memperbarui bukti pembuangan.')
+    refresh()
+  }
+
   async function saveProfile(details: { name: string; phone: string; currentPassword: string; newPassword: string }) {
     if (!token) return
     try {
@@ -496,6 +610,18 @@ function App() {
     } catch (cause) {
       setError((cause as Error).message)
     }
+  }
+
+  async function uploadProfilePhoto(photo: File) {
+    if (!token) return
+    const form = new FormData()
+    form.set('foto', photo)
+    const { user: updatedUser } = await apiRequest<{ user: User }>('/api/auth/profile/photo', token, {
+      method: 'POST',
+      body: form,
+    })
+    setUser(updatedUser)
+    notify('Foto profil berhasil diperbarui.')
   }
 
   async function updateUserAccess(id: string, role: UserRole, status: 'aktif' | 'ditolak') {
@@ -512,7 +638,55 @@ function App() {
     }
   }
 
-  if (sessionLoading) return <div className="session-loading"><span className="loading-spinner" />Memeriksa sesi SIPES...</div>
+  async function saveManagedUser(id: string | null, details: ManagedUserInput) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest(id ? `/api/admin/users/${encodeURIComponent(id)}` : '/api/admin/users', token, {
+      method: id ? 'PATCH' : 'POST',
+      body: JSON.stringify(details),
+    })
+    notify(id ? 'Data pengguna berhasil diperbarui.' : 'Akun pengguna berhasil ditambahkan.')
+    refresh()
+  }
+
+  async function deleteManagedUser(id: string) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, token, { method: 'DELETE' })
+    notify('Akun pengguna dihapus; riwayat operasional tetap dipertahankan.')
+    refresh()
+  }
+
+  async function saveVehicle(id: string | null, details: VehicleInput) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest(id ? `/api/armada/${encodeURIComponent(id)}` : '/api/armada', token, {
+      method: id ? 'PATCH' : 'POST',
+      body: JSON.stringify({
+        id_pemilik: details.id_pemilik,
+        plateNumber: details.plat_nomor,
+        capacity: details.kapasitas_maks_kantong,
+        status_operasional: details.status_operasional,
+      }),
+    })
+    notify(id ? 'Data armada berhasil diperbarui.' : 'Armada berhasil ditambahkan.')
+    refresh()
+  }
+
+  async function deleteVehicle(id: string) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    const result = await apiRequest<{ message: string }>(`/api/armada/${encodeURIComponent(id)}`, token, { method: 'DELETE' })
+    notify(result.message)
+    refresh()
+  }
+
+  async function deleteOwnAccount(password: string) {
+    if (!token) throw new Error('Sesi berakhir. Silakan masuk kembali.')
+    await apiRequest('/api/auth/account', token, {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    })
+    signOut()
+  }
+
+  if (sessionLoading) return <div className="session-loading"><span className="loading-spinner" />Memeriksa sesi SIPS...</div>
   if (!user || !token) return <LoginPage onLogin={acceptLogin} initialError={error} />
 
   const roleName = user.role === 'admin' ? 'Administrator' : user.role === 'sopir_bentor' ? 'Sopir bentor' : 'Petugas gedung'
@@ -525,13 +699,17 @@ function App() {
       status_laporan: report.status,
     })),
   }))
+  const proofAssignmentData = assignments.find((assignment) => assignment.id_penugasan === proofAssignment)
+  const proofDisposal = proofAssignmentData
+    ? resolveAssignmentDisposal(proofAssignmentData, disposalLocations, officialDisposal)
+    : null
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActivePage('Ringkasan') }}>
           <span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span>
-          <span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span>
+          <span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span>
         </a>
         <div className="workspace-label">MENU UTAMA</div>
         <nav className="main-nav" aria-label="Navigasi utama">
@@ -546,7 +724,7 @@ function App() {
         <button className={`nav-item ${activePage === 'Profil saya' ? 'nav-active' : ''}`} onClick={() => { setActivePage('Profil saya'); setMobileNavOpen(false) }}><UserRound size={18} /><span>Profil saya</span></button>
         <button className={`nav-item ${activePage === 'Pusat bantuan' ? 'nav-active' : ''}`} onClick={() => { setActivePage('Pusat bantuan'); setMobileNavOpen(false) }}><CircleHelp size={18} /><span>Pusat bantuan</span></button>
         <div className="sidebar-bottom">
-          <button className="profile" onClick={() => setActivePage('Profil saya')}><span className="avatar">{user.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span><span className="profile-copy"><strong>{user.name}</strong><small>{roleName}</small></span></button>
+          <button className="profile" onClick={() => setActivePage('Profil saya')}><UserAvatar key={user.profilePhoto || 'no-photo'} user={user} /><span className="profile-copy"><strong>{user.name}</strong><small>{roleName}</small></span></button>
           <button className="nav-item signout-button" onClick={signOut}><LogOut size={17} /><span>Keluar</span></button>
         </div>
       </aside>
@@ -560,7 +738,14 @@ function App() {
             {user.role === 'sopir_bentor' && <div className="push-controls">
               <button
                 className={`push-button ${pushStatus === 'enabled' ? 'push-button-enabled' : ''}`}
-                onClick={() => void togglePushNotifications()}
+                onClick={() => requestConfirmation({
+                  title: pushStatus === 'enabled' ? 'Nonaktifkan notifikasi tugas?' : 'Aktifkan notifikasi tugas?',
+                  description: pushStatus === 'enabled'
+                    ? 'Perangkat ini tidak lagi menerima pemberitahuan penugasan.'
+                    : 'Perangkat ini akan menerima pemberitahuan saat ada penugasan.',
+                  confirmLabel: pushStatus === 'enabled' ? 'Nonaktifkan' : 'Aktifkan notifikasi',
+                  action: togglePushNotifications,
+                })}
                 disabled={pushBusy || !browserSupportsPush || ['loading', 'disabled', 'denied'].includes(pushStatus)}
                 title={pushError || (pushStatus === 'denied' ? 'Izinkan notifikasi dari pengaturan browser.' : undefined)}
               >
@@ -569,11 +754,11 @@ function App() {
               </button>
               {pushError && <span className="push-error" role="status">{pushError}</span>}
             </div>}
-            <button className="top-profile" onClick={() => setActivePage('Profil saya')}><span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span><span>{user.name}</span><UserRound size={15} /></button></div>
+            <button className="top-profile" onClick={() => setActivePage('Profil saya')}><UserAvatar key={user.profilePhoto || 'no-photo'} user={user} small /><span>{user.name}</span><UserRound size={15} /></button></div>
         </header>
         <div className="page-content">
           <section className={`page-heading ${activePage === 'Ringkasan' ? 'page-heading-dashboard' : ''}`}>
-            <div><div className="eyebrow"><span className="eyebrow-line" /> SIPES UNAND <span className="eyebrow-dot">/</span> {roleName.toUpperCase()}</div>
+            <div><div className="eyebrow"><span className="eyebrow-line" /> SIPS UNAND <span className="eyebrow-dot">/</span> {roleName.toUpperCase()}</div>
               <h1>{activePage === 'Ringkasan' ? <>Pengelolaan kampus,<br className="title-break" /> <span>lebih terpantau.</span></> : activePage === 'Peta kampus' ? <>Peta operasional<br /><span>kampus Unand.</span></> : activePage}</h1>
               <p>{activePage === 'Ringkasan' ? `Selamat datang, ${user.name}. ${user.role === 'sopir_bentor' ? 'Lihat dan selesaikan tugas pengangkutan Anda.' : 'Berikut pembaruan operasional kampus.'}` : pageDescription(activePage)}</p>
             </div>
@@ -590,9 +775,23 @@ function App() {
             assignments={assignments}
             buildings={mapBuildings}
             officialDisposal={officialDisposal}
+            disposalLocations={disposalLocations}
             driverPosition={driverPosition}
-            onClaim={claimAssignment}
-            onStart={startAssignment}
+            focusedAssignmentId={focusedAssignmentId}
+            onSelectAssignment={setFocusedAssignmentId}
+            onError={setError}
+            onClaim={(id) => requestConfirmation({
+              title: 'Ambil penugasan?',
+              description: 'Penugasan ini akan menjadi tanggung jawab Anda.',
+              confirmLabel: 'Ambil penugasan',
+              action: () => claimAssignment(id),
+            })}
+            onStart={(id) => requestConfirmation({
+              title: 'Jalankan penugasan?',
+              description: 'Status penugasan akan berubah menjadi dalam perjalanan dan posisi GPS dapat dibagikan kepada admin.',
+              confirmLabel: 'Mulai perjalanan',
+              action: () => startAssignment(id),
+            })}
             onCollect={(assignmentId, detailId, building) => {
               setCollectionDetail({ assignmentId, detailId, building })
               setCollectionPhoto(null)
@@ -602,20 +801,56 @@ function App() {
             onProof={(id) => { setProofAssignment(id); setProofPhoto(null); setModalError(''); setModal('proof') }}
             onOpenAttachment={(preview) => setAttachmentPreview(preview)}
           />}
-          {activePage === 'Armada' && <FleetPage vehicles={vehicles} />}
-          {activePage === 'Peta kampus' && <MapPage buildings={mapBuildings} officialDisposal={officialDisposal} />}
-          {activePage === 'Riwayat' && <HistoryPage user={user} disposals={disposals} reports={reports.filter((report) => report.status === 'Selesai')} onVerify={verifyDisposal} onOpenAttachment={(preview) => setAttachmentPreview(preview)} />}
-          {activePage === 'Pengguna' && user.role === 'admin' && <UsersPage users={managedUsers} currentUserId={user.id} onUpdateAccess={updateUserAccess} />}
-          {activePage === 'Profil saya' && <ProfilePage user={user} onSave={saveProfile} />}
+          {activePage === 'Armada' && user.role === 'admin' && <FleetPage
+            vehicles={vehicles}
+            users={managedUsers.filter((item) => item.role === 'sopir_bentor' && item.status !== 'dihapus')}
+            onSave={saveVehicle}
+            onDelete={(id) => requestConfirmation({
+              title: 'Hapus armada?',
+              description: 'Armada yang belum memiliki riwayat akan dihapus. Jika sudah pernah digunakan, armada dinonaktifkan agar riwayat penugasannya tetap tersimpan.',
+              confirmLabel: 'Hapus armada',
+              action: () => deleteVehicle(id),
+              dangerous: true,
+            })}
+          />}
+          {activePage === 'Peta kampus' && <MapPage buildings={mapBuildings} disposalLocations={disposalLocations} />}
+          {activePage === 'Riwayat' && <HistoryPage user={user} disposals={disposals} reports={reports.filter((report) => report.status === 'Selesai')} onVerify={(id) => requestConfirmation({
+            title: 'Verifikasi bukti pembuangan?',
+            description: 'Status bukti ini akan ditandai terverifikasi.',
+            confirmLabel: 'Verifikasi',
+            action: () => verifyDisposal(id),
+          })} onReject={(id, note) => rejectDisposal(id, note)} onOpenAttachment={(preview) => setAttachmentPreview(preview)} />}
+          {activePage === 'Pengguna' && user.role === 'admin' && <UsersPage users={managedUsers} currentUserId={user.id} onSave={saveManagedUser} onDelete={(id) => requestConfirmation({
+            title: 'Hapus akun pengguna?',
+            description: 'Identitas akun akan dianonimkan, akses dinonaktifkan, dan data laporan maupun riwayat operasional tetap disimpan.',
+            confirmLabel: 'Hapus akun',
+            action: () => deleteManagedUser(id),
+            dangerous: true,
+          })} onUpdateAccess={(id, role, status) => requestConfirmation({
+            title: status === 'aktif' ? 'Setujui pengguna?' : 'Tolak pendaftaran pengguna?',
+            description: status === 'aktif'
+              ? 'Pengguna akan diberi akses SIPS dengan peran yang dipilih.'
+              : 'Pendaftaran pengguna akan ditolak dan akses tidak diberikan.',
+            confirmLabel: status === 'aktif' ? 'Setujui pengguna' : 'Tolak pendaftaran',
+            action: () => updateUserAccess(id, role, status),
+            dangerous: status === 'ditolak',
+          })} />}
+          {activePage === 'Profil saya' && <ProfilePage user={user} onDeleteAccount={deleteOwnAccount} onSave={(details) => requestConfirmation({
+            title: 'Simpan perubahan profil?',
+            description: 'Nama, nomor kontak, atau kata sandi akun akan diperbarui.',
+            confirmLabel: 'Simpan perubahan',
+            action: () => saveProfile(details),
+          })} onUploadPhoto={uploadProfilePhoto} />}
           {activePage === 'Pusat bantuan' && <HelpPage />}
-          <footer className="page-footer"><span><span className="footer-leaf"><Leaf size={13} /></span> SIPES UNAND <span className="footer-separator">·</span> Mendukung Green Campus</span><span>Terhubung ke database lokal <span className="footer-live-dot" /> <strong>Aktif</strong></span></footer>
+          <footer className="page-footer"><span><span className="footer-leaf"><Leaf size={13} /></span> SIPS UNAND <span className="footer-separator">·</span> Mendukung Green Campus</span><span>Terhubung ke database lokal <span className="footer-live-dot" /> <strong>Aktif</strong></span></footer>
         </div>
       </main>
 
       {notice && <div className="toast"><CheckCircle2 size={18} />{notice}<button aria-label="Tutup" onClick={() => setNotice('')}><X size={15} /></button></div>}
-      {modal === 'report' && <ReportModal buildings={buildings} photo={reportPhoto} onPhotoChange={setReportPhoto} error={modalError} onClose={() => { setModal(null); setReportPhoto(null); setModalError('') }} onSubmit={submitReport} />}
-      {modal === 'collection' && collectionDetail && <CollectionModal building={collectionDetail.building} photo={collectionPhoto} onPhotoChange={setCollectionPhoto} error={modalError} onClose={() => { setModal(null); setCollectionPhoto(null); setCollectionDetail(null); setModalError('') }} onSubmit={submitCollection} />}
-      {modal === 'proof' && <ProofModal photo={proofPhoto} officialDisposal={officialDisposal} onPhotoChange={setProofPhoto} error={modalError} onClose={() => { setModal(null); setProofPhoto(null); setModalError('') }} onSubmit={submitProof} />}
+      {modal === 'report' && <ReportModal buildings={buildings} photo={reportPhoto} onPhotoChange={setReportPhoto} error={modalError} onClose={() => { setModal(null); setReportPhoto(null); setModalError('') }} onSubmit={submitReport} closeOnEscape={!confirmation} />}
+      {modal === 'collection' && collectionDetail && <CollectionModal building={collectionDetail.building} photo={collectionPhoto} onPhotoChange={setCollectionPhoto} error={modalError} onClose={() => { setModal(null); setCollectionPhoto(null); setCollectionDetail(null); setModalError('') }} onSubmit={submitCollection} closeOnEscape={!confirmation} />}
+      {modal === 'proof' && <ProofModal photo={proofPhoto} officialDisposal={proofDisposal} onPhotoChange={setProofPhoto} error={modalError} onClose={() => { setModal(null); setProofPhoto(null); setModalError('') }} onSubmit={submitProof} closeOnEscape={!confirmation} />}
+      {confirmation && <ConfirmationModal confirmation={confirmation} onCancel={() => setConfirmation(null)} onConfirm={confirmPendingAction} />}
       {attachmentPreview && <AttachmentPreviewModal preview={attachmentPreview} onClose={() => setAttachmentPreview(null)} />}
     </div>
   )
@@ -629,9 +864,9 @@ function pageDescription(page: Page) {
     Armada: 'Lihat kesiapan armada bentor.',
     'Peta kampus': 'Lihat sebaran gedung, TPS, dan kondisi laporan secara geografis.',
     Riwayat: 'Telusuri aktivitas pengangkutan dan verifikasi pembuangan.',
-    Pengguna: 'Tinjau pendaftaran dan atur hak akses pengguna SIPES.',
+    Pengguna: 'Tinjau pendaftaran dan atur hak akses pengguna SIPS.',
     'Profil saya': 'Perbarui informasi pribadi dan kata sandi akun Anda.',
-    'Pusat bantuan': 'Panduan singkat dan kontak bantuan SIPES UNAND.',
+    'Pusat bantuan': 'Panduan singkat dan kontak bantuan SIPS UNAND.',
   }
   return descriptions[page]
 }
@@ -643,25 +878,22 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [role, setRole] = useState<'petugas_gedung' | 'sopir_bentor'>('petugas_gedung')
+  const [plateNumber, setPlateNumber] = useState('')
+  const [capacity, setCapacity] = useState('10')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(false)
+  const [confirmRegistration, setConfirmRegistration] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (mode === 'register') {
+      setConfirmRegistration(true)
+      return
+    }
     setLoading(true)
     setError('')
     try {
-      if (mode === 'register') {
-        const response = await apiRequest<{ message: string }>('/api/auth/register', undefined, {
-          method: 'POST',
-          body: JSON.stringify({ username, password, name, phone, role }),
-        })
-        setSuccess(response.message)
-        setMode('login')
-        setPassword('')
-        return
-      }
       const response = await apiRequest<{ token: string; user: User }>('/api/auth/login', undefined, {
         method: 'POST',
         body: JSON.stringify({ username, password }),
@@ -674,15 +906,41 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
     }
   }
 
+  async function register() {
+    setConfirmRegistration(false)
+    setLoading(true)
+    setError('')
+    try {
+      const response = await apiRequest<{ message: string }>('/api/auth/register', undefined, {
+        method: 'POST',
+        body: JSON.stringify({
+          username,
+          password,
+          name,
+          phone,
+          role,
+          ...(role === 'sopir_bentor' ? { vehicle: { plateNumber, capacity: Number(capacity) } } : {}),
+        }),
+      })
+      setSuccess(response.message)
+      setMode('login')
+      setPassword('')
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return <main className="login-screen">
-    <section className="login-brand-panel"><div className="login-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
+    <section className="login-brand-panel"><div className="login-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
       <div className="login-message"><span className="login-eyebrow"><Leaf size={14} /> GREEN CAMPUS INITIATIVE</span><h1>Kelola sampah.<br /><span>Jaga lingkungan.</span></h1><p>Platform terpadu untuk memantau proses pengumpulan, pengangkutan, hingga pembuangan akhir sampah kampus.</p>
         <div className="login-feature"><span><MapPin size={17} /></span><div><strong>Terpantau secara geografis</strong><small>Titik TPS dan operasional kampus dalam satu peta.</small></div></div>
         <div className="login-feature"><span><ShieldCheck size={17} /></span><div><strong>Tercatat dan terverifikasi</strong><small>Dokumentasi bukti untuk setiap aktivitas pengangkutan.</small></div></div>
       </div><div className="login-campus-caption"><span /> UNIVERSITAS ANDALAS <i>·</i> PADANG, SUMATERA BARAT</div>
     </section>
-    <section className="login-form-panel"><div className="login-form-wrap"><div className="login-mobile-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sipes<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
-      <span className="login-form-kicker">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN PENGGUNA'}</span><h2>{mode === 'login' ? 'Masuk ke SIPES' : 'Daftar akun SIPES'}</h2><p className="login-subtitle">{mode === 'login' ? 'Masukkan akun untuk melanjutkan ke ruang kerja Anda.' : 'Pendaftaran akan ditinjau admin sebelum akun dapat digunakan.'}</p>
+    <section className="login-form-panel"><div className="login-form-wrap"><div className="login-mobile-brand"><span className="brand-mark"><img className="brand-logo" src="/unand-logo.png" alt="Logo Universitas Andalas" /></span><span className="brand-copy"><strong>sips<span>.</span></strong><small>UNIVERSITAS ANDALAS</small></span></div>
+      <span className="login-form-kicker">{mode === 'login' ? 'SELAMAT DATANG KEMBALI' : 'PENDAFTARAN PENGGUNA'}</span><h2>{mode === 'login' ? 'Masuk ke SIPS' : 'Daftar akun SIPS'}</h2><p className="login-subtitle">{mode === 'login' ? 'Masukkan akun untuk melanjutkan ke ruang kerja Anda.' : 'Pendaftaran ditinjau admin; sopir mendaftarkan armadanya bersama akun.'}</p>
       {(error || initialError) && <div className="login-error" role="alert">{error || initialError}</div>}
       {success && <div className="login-success" role="status">{success}</div>}
       <form onSubmit={submit} className="login-form">
@@ -692,6 +950,10 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
         </>}
         <label>Nama pengguna<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Contoh: nama.pengguna" required minLength={3} maxLength={50} /></label>
         {mode === 'register' && <label>Peran yang diajukan<select value={role} onChange={(event) => setRole(event.target.value as 'petugas_gedung' | 'sopir_bentor')}><option value="petugas_gedung">Petugas gedung</option><option value="sopir_bentor">Sopir bentor</option></select></label>}
+        {mode === 'register' && role === 'sopir_bentor' && <>
+          <label>Nomor plat armada<input value={plateNumber} onChange={(event) => setPlateNumber(event.target.value.toUpperCase())} placeholder="Contoh: BA 1234 AB" required minLength={3} maxLength={20} /></label>
+          <label>Kapasitas maksimal (kantong)<input type="number" value={capacity} onChange={(event) => setCapacity(event.target.value)} min={1} max={20} required /></label>
+        </>}
         <label>Kata sandi<input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === 'login' ? 'Masukkan kata sandi' : 'Minimal 8 karakter'} required minLength={mode === 'register' ? 8 : undefined} /></label>
         <button type="submit" className="primary-button login-submit" disabled={loading}>{loading ? 'Memproses...' : mode === 'login' ? <>Masuk ke akun <ArrowRight size={16} /></> : <>Kirim pendaftaran <ArrowRight size={16} /></>}</button>
       </form>
@@ -699,43 +961,161 @@ function LoginPage({ onLogin, initialError }: { onLogin: (token: string, user: U
         {mode === 'login' ? 'Belum punya akun? Daftar di sini' : 'Sudah punya akun? Kembali masuk'}
       </button>
       <figure className="login-campus-art"><img src="/unand-campus-photo.png" alt="Pemandangan kampus Universitas Andalas di Limau Manis" /><figcaption>Universitas Andalas <span>·</span> Limau Manis</figcaption></figure>
-      <div className="login-footer">SIPES UNAND <span>·</span> Sistem Informasi Pengelolaan Sampah</div>
+      <div className="login-footer">SIPS UNAND <span>·</span> Sistem Informasi Pengelolaan Sampah</div>
     </div></section>
+    {confirmRegistration && <ConfirmationModal
+      confirmation={{
+        title: 'Kirim pendaftaran akun?',
+        description: role === 'sopir_bentor'
+          ? 'Data akun dan armada akan dikirim bersama untuk ditinjau administrator.'
+          : 'Data pendaftaran akan dikirim untuk ditinjau administrator sebelum akun dapat digunakan.',
+        confirmLabel: 'Kirim pendaftaran',
+      }}
+      onCancel={() => setConfirmRegistration(false)}
+      onConfirm={() => void register()}
+    />}
   </main>
 }
 
-function UsersPage({ users, currentUserId, onUpdateAccess }: {
+function UsersPage({ users, currentUserId, onSave, onDelete, onUpdateAccess }: {
   users: ManagedUser[]
   currentUserId: string
+  onSave: (id: string | null, details: ManagedUserInput) => Promise<void>
+  onDelete: (id: string) => void
   onUpdateAccess: (id: string, role: UserRole, status: 'aktif' | 'ditolak') => void
 }) {
   const [selectedRoles, setSelectedRoles] = useState<Record<string, UserRole>>({})
+  const [editor, setEditor] = useState<ManagedUser | null | undefined>(undefined)
   const pendingUsers = users.filter((item) => item.status === 'menunggu')
   return <section className="account-page">
     <div className="panel account-summary"><span className="stat-icon stat-green"><Users size={19} /></span><div><strong>{pendingUsers.length} pendaftaran menunggu</strong><p>Tinjau peran yang diajukan dan berikan akses yang sesuai sebelum pengguna dapat masuk.</p></div></div>
     <div className="panel page-table-panel">
-      <div className="table-toolbar"><div><h2>Pengguna terdaftar</h2><p>{users.length} akun tersimpan dalam SIPES.</p></div></div>
-      <div className="table-scroll"><table><thead><tr><th>PENGGUNA</th><th>KONTAK</th><th>PERAN</th><th>STATUS</th><th>PENDAFTARAN</th><th>AKSI ADMIN</th></tr></thead><tbody>
+      <div className="table-toolbar"><div><h2>Pengguna terdaftar</h2><p>{users.length} akun tersimpan dalam SIPS.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah pengguna</button></div>
+      <div className="table-scroll"><table><thead><tr><th>PENGGUNA</th><th>KONTAK</th><th>PERAN</th><th>STATUS</th><th>ARMADA</th><th>PENDAFTARAN</th><th>AKSI ADMIN</th></tr></thead><tbody>
         {users.map((item) => <tr key={item.id}>
           <td><strong>{item.name}</strong><small>@{item.username}</small></td>
           <td>{item.phone}</td>
-          <td>{item.role === 'admin' ? 'Administrator' : <select className="user-role-select" aria-label={`Peran ${item.name}`} value={selectedRoles[item.id] || item.role} disabled={item.id === currentUserId} onChange={(event) => setSelectedRoles((roles) => ({ ...roles, [item.id]: event.target.value as UserRole }))}><option value="petugas_gedung">Petugas gedung</option><option value="sopir_bentor">Sopir bentor</option></select>}</td>
-          <td><span className={`user-status status-${item.status}`}>{item.status === 'aktif' ? 'Aktif' : item.status === 'menunggu' ? 'Menunggu' : 'Ditolak'}</span></td>
+          <td>{item.status === 'menunggu' && item.role !== 'admin'
+            ? <select className="user-role-select" aria-label={`Peran ${item.name}`} value={selectedRoles[item.id] || item.role} onChange={(event) => setSelectedRoles((roles) => ({ ...roles, [item.id]: event.target.value as UserRole }))}><option value="petugas_gedung">Petugas gedung</option><option value="sopir_bentor">Sopir bentor</option></select>
+            : item.role === 'admin' ? 'Administrator' : item.role === 'sopir_bentor' ? 'Sopir bentor' : 'Petugas gedung'}</td>
+          <td><span className={`user-status status-${item.status}`}>{item.status === 'aktif' ? 'Aktif' : item.status === 'menunggu' ? 'Menunggu' : item.status === 'dihapus' ? 'Dihapus' : 'Ditolak'}</span></td>
+          <td>{item.vehicles.length ? item.vehicles.map((vehicle) => vehicle.plat_nomor).join(', ') : '—'}</td>
           <td>{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(item.createdAt))}</td>
-          <td>{item.id !== currentUserId && item.role !== 'admin' && item.status !== 'aktif'
-            ? <div className="user-review-actions"><button className="table-action-button" onClick={() => onUpdateAccess(item.id, selectedRoles[item.id] || item.role, 'aktif')}>Setujui</button>{item.status === 'menunggu' && <button className="user-reject-button" onClick={() => onUpdateAccess(item.id, selectedRoles[item.id] || item.role, 'ditolak')}>Tolak</button>}</div>
-            : <span className="field-help">—</span>}</td>
+          <td><div className="user-review-actions">
+            {item.status === 'menunggu' && item.role !== 'admin' && <><button className="table-action-button" onClick={() => onUpdateAccess(item.id, selectedRoles[item.id] || item.role, 'aktif')}>Setujui</button><button className="user-reject-button" onClick={() => onUpdateAccess(item.id, selectedRoles[item.id] || item.role, 'ditolak')}>Tolak</button></>}
+            {item.id !== currentUserId && item.status !== 'dihapus' && <><button className="table-action-button" onClick={() => setEditor(item)}>Ubah</button><button className="user-reject-button" onClick={() => onDelete(item.id)}>Hapus</button></>}
+          </div></td>
         </tr>)}
       </tbody></table>
       {users.length === 0 && <div className="empty-state"><Users size={22} /><strong>Belum ada data pengguna</strong><span>Daftar akun akan tampil di sini.</span></div>}</div>
     </div>
+    {editor !== undefined && <ManagedUserForm user={editor || undefined} onSave={onSave} onClose={() => setEditor(undefined)} />}
   </section>
 }
 
-function ProfilePage({ user, onSave }: {
+function ManagedUserForm({ user, onSave, onClose }: {
+  user?: ManagedUser
+  onSave: (id: string | null, details: ManagedUserInput) => Promise<void>
+  onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      await onSave(user?.id || null, {
+        username: String(form.get('username') || ''),
+        name: String(form.get('name') || ''),
+        phone: String(form.get('phone') || ''),
+        role: String(form.get('role') || 'petugas_gedung') as UserRole,
+        status: String(form.get('status') || 'menunggu') as ManagedUserInput['status'],
+        password: String(form.get('password') || ''),
+      })
+      onClose()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <ModalShell title={user ? 'Ubah data pengguna' : 'Tambah pengguna'} description="Kelola akun dan hak akses pengguna SIPS." icon={Users} onClose={onClose} closeOnEscape={!busy}>
+    <form className="admin-form" onSubmit={(event) => void submit(event)}>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <label>Nama lengkap<input name="name" defaultValue={user?.name} required minLength={2} maxLength={100} /></label>
+      <label>Nama pengguna<input name="username" defaultValue={user?.username} required minLength={3} maxLength={50} pattern="[a-zA-Z0-9._-]+" /></label>
+      <label>Nomor kontak<input name="phone" defaultValue={user?.phone} required minLength={6} maxLength={20} /></label>
+      <label>{user ? 'Kata sandi baru (opsional)' : 'Kata sandi'}<input name="password" type="password" required={!user} minLength={user ? undefined : 8} maxLength={200} autoComplete="new-password" /></label>
+      <label>Peran<select name="role" defaultValue={user?.role || 'petugas_gedung'}><option value="admin">Administrator</option><option value="petugas_gedung">Petugas gedung</option><option value="sopir_bentor">Sopir bentor</option></select></label>
+      <label>Status akun<select name="status" defaultValue={user?.status === 'dihapus' ? 'menunggu' : user?.status || 'aktif'}><option value="aktif">Aktif</option><option value="menunggu">Menunggu</option><option value="ditolak">Ditolak</option></select></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : user ? 'Simpan perubahan' : 'Tambah akun'}</button></div>
+    </form>
+  </ModalShell>
+}
+
+function UserAvatar({ user, small = false, className = '' }: { user: User; small?: boolean; className?: string }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const initials = user.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()
+  return <span className={`avatar ${small ? 'avatar-small' : ''} ${className}`}>
+    {user.profilePhoto && !imageFailed
+      ? <img className="avatar-image" src={apiUrl(user.profilePhoto)} alt="" onError={() => setImageFailed(true)} />
+      : initials}
+  </span>
+}
+
+function ProfilePage({ user, onSave, onUploadPhoto, onDeleteAccount }: {
   user: User
   onSave: (details: { name: string; phone: string; currentPassword: string; newPassword: string }) => void
+  onUploadPhoto: (photo: File) => Promise<void>
+  onDeleteAccount: (password: string) => Promise<void>
 }) {
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState('')
+  const [photoError, setPhotoError] = useState('')
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [confirmPhotoUpload, setConfirmPhotoUpload] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const photoInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!photoPreview) return
+    return () => URL.revokeObjectURL(photoPreview)
+  }, [photoPreview])
+
+  async function uploadPhoto() {
+    if (!photo) return
+    setPhotoBusy(true)
+    setPhotoError('')
+    try {
+      await onUploadPhoto(photo)
+      setPhoto(null)
+      setPhotoPreview('')
+      if (photoInput.current) photoInput.current.value = ''
+    } catch (cause) {
+      setPhotoError((cause as Error).message)
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+
+  function choosePhoto(file?: File) {
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setPhotoError('Pilih foto berformat JPG, PNG, atau WebP.')
+      return
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setPhotoError('Ukuran foto maksimal 4 MB.')
+      return
+    }
+    setPhotoError('')
+    setPhoto(file)
+    setPhotoPreview(URL.createObjectURL(file))
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -746,9 +1126,37 @@ function ProfilePage({ user, onSave }: {
       newPassword: String(form.get('newPassword') || ''),
     })
   }
+  async function submitDelete(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await onDeleteAccount(String(form.get('deletePassword') || ''))
+    } catch (cause) {
+      setDeleteError((cause as Error).message)
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
   const roleName = user.role === 'admin' ? 'Administrator' : user.role === 'sopir_bentor' ? 'Sopir bentor' : 'Petugas gedung'
   return <section className="panel profile-settings">
-    <div className="profile-settings-heading"><span className="avatar profile-settings-avatar">{user.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span><div><h2>{user.name}</h2><p>{roleName} · @{user.username}</p></div></div>
+    <div className="profile-settings-heading">
+      <div className="profile-photo-control">
+        <button type="button" className="profile-photo-button" onClick={() => photoInput.current?.click()} aria-label="Pilih foto profil">
+          {photoPreview
+            ? <span className="avatar profile-settings-avatar"><img className="avatar-image" src={photoPreview} alt="Pratinjau foto profil" /></span>
+            : <UserAvatar key={user.profilePhoto || 'no-photo'} user={user} className="profile-settings-avatar" />}
+          <span className="profile-photo-edit"><Camera size={14} /></span>
+        </button>
+        <input ref={photoInput} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => choosePhoto(event.target.files?.[0])} />
+        <span className="profile-photo-hint">Foto profil</span>
+      </div>
+      <div className="profile-identity"><h2>{user.name}</h2><p>{roleName} · @{user.username}</p>
+        {photo && <div className="profile-photo-actions"><span>{photo.name}</span><button type="button" className="secondary-button" onClick={() => setConfirmPhotoUpload(true)} disabled={photoBusy}>{photoBusy ? 'Mengunggah...' : 'Simpan foto'}</button></div>}
+        {photoError && <p className="profile-photo-error" role="alert">{photoError}</p>}
+      </div>
+    </div>
     <form className="settings-form" onSubmit={submit}>
       <label>Nama lengkap<input name="name" defaultValue={user.name} required minLength={2} maxLength={100} /></label>
       <label>Nama pengguna<input value={user.username} disabled /></label>
@@ -758,19 +1166,39 @@ function ProfilePage({ user, onSave }: {
       <label>Kata sandi baru<input name="newPassword" type="password" autoComplete="new-password" minLength={8} /></label>
       <button className="primary-button" type="submit"><Check size={16} /> Simpan perubahan</button>
     </form>
+    <div className="danger-zone">
+      <div><strong>Hapus akun</strong><span>Akun Anda akan dianonimkan, sementara riwayat operasional tetap disimpan.</span></div>
+      <button type="button" className="danger-button" onClick={() => { setDeleteError(''); setConfirmDelete(true) }}>Hapus akun saya</button>
+    </div>
+    {confirmPhotoUpload && photo && <ConfirmationModal
+      confirmation={{
+        title: 'Simpan foto profil?',
+        description: 'Foto yang dipilih akan menggantikan foto profil saat ini.',
+        confirmLabel: 'Simpan foto',
+      }}
+      onCancel={() => setConfirmPhotoUpload(false)}
+      onConfirm={() => { setConfirmPhotoUpload(false); void uploadPhoto() }}
+    />}
+    {confirmDelete && <ModalShell title="Konfirmasi penghapusan akun" description="Penghapusan tidak dapat dibatalkan. Masukkan kata sandi untuk mengonfirmasi." icon={ShieldCheck} onClose={() => setConfirmDelete(false)} closeOnEscape={!deleteBusy}>
+      <form className="admin-form" onSubmit={(event) => void submitDelete(event)}>
+        {deleteError && <div className="login-error" role="alert">{deleteError}</div>}
+        <label>Kata sandi saat ini<input name="deletePassword" type="password" autoComplete="current-password" required /></label>
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)} disabled={deleteBusy}>Batal</button><button type="submit" className="danger-button" disabled={deleteBusy}>{deleteBusy ? 'Menghapus...' : 'Hapus akun saya'}</button></div>
+      </form>
+    </ModalShell>}
   </section>
 }
 
 function HelpPage() {
   return <section className="help-center">
-    <div className="panel help-intro"><span className="stat-icon stat-green"><CircleHelp size={20} /></span><div><h2>Butuh bantuan?</h2><p>Gunakan panduan berikut untuk memulai. Untuk bantuan akses akun, hubungi administrator SIPES UNAND.</p></div></div>
+    <div className="panel help-intro"><span className="stat-icon stat-green"><CircleHelp size={20} /></span><div><h2>Butuh bantuan?</h2><p>Gunakan panduan berikut untuk memulai. Untuk bantuan akses akun, hubungi administrator SIPS UNAND.</p></div></div>
     <div className="help-card-grid">
-      <article className="panel help-card"><span className="intro-icon"><Users size={19} /></span><h3>Akun dan akses</h3><p>Pendaftaran baru harus disetujui admin. Jika akun masih menunggu, Anda belum dapat masuk. Hubungi admin kampus untuk menanyakan statusnya.</p></article>
+      <article className="panel help-card"><span className="intro-icon"><Users size={19} /></span><h3>Akun dan akses</h3><p>Pendaftaran baru harus disetujui admin. Perbarui nama, kontak, kata sandi, dan foto profil dari halaman Profil saya. Foto menerima JPG, PNG, atau WebP hingga 4 MB.</p></article>
       <article className="panel help-card"><span className="intro-icon"><FileText size={19} /></span><h3>Laporan sampah</h3><p>Petugas gedung dapat membuat laporan berisi lokasi, jumlah kantong, kondisi sampah, catatan, dan foto bukti.</p></article>
       <article className="panel help-card"><span className="intro-icon"><Truck size={19} /></span><h3>Pengangkutan</h3><p>Sopir mengambil tugas yang tersedia, mencatat bukti penjemputan, lalu mengirim bukti pembuangan dengan GPS aktif.</p></article>
       <article className="panel help-card"><span className="intro-icon"><MapPin size={19} /></span><h3>Peta dan lokasi</h3><p>Izinkan akses lokasi saat menjalankan tugas. Peta satelit dan peta jalan membutuhkan koneksi internet; gunakan pemilih layer di pojok kanan atas peta untuk berganti tampilan.</p></article>
     </div>
-    <div className="panel help-contact"><strong>Kontak pengelola</strong><p>Hubungi administrator atau unit kebersihan kampus Universitas Andalas untuk kendala akun dan penggunaan SIPES.</p></div>
+    <div className="panel help-contact"><strong>Kontak pengelola</strong><p>Hubungi administrator atau unit kebersihan kampus Universitas Andalas untuk kendala akun dan penggunaan SIPS.</p></div>
   </section>
 }
 
@@ -782,7 +1210,7 @@ function Dashboard({ user, reports, assignments, stats, onNavigate, onOpenAttach
       <StatCard icon={Truck} label={user.role === 'sopir_bentor' ? 'Tugas aktif saya' : 'Dalam pengangkutan'} value={user.role === 'sopir_bentor' ? assignments.filter((assignment) => assignment.sopir?.id_pengguna === user.id && !['Terverifikasi', 'Menunggu Verifikasi'].includes(assignment.status_tugas)).length : stats.activeTasks} color="blue" caption="penugasan aktif" />
       <StatCard icon={ShieldCheck} label="Selesai ditangani" value={user.role === 'admin' ? stats.verifiedDisposals : stats.completed} color="purple" caption={user.role === 'admin' ? 'pembuangan terverifikasi' : 'laporan selesai'} />
     </section>
-    {user.role === 'sopir_bentor' ? <section className="panel driver-home-card"><span className="stat-icon stat-blue"><Truck size={19} /></span><div><h2>Periksa tugas pengangkutan Anda</h2><p>{assignments.filter((assignment) => assignment.status_tugas === 'Menunggu Sopir' || (assignment.sopir?.id_pengguna === user.id && !['Terverifikasi', 'Menunggu Verifikasi'].includes(assignment.status_tugas))).length} tugas tersedia atau aktif.</p></div><button className="primary-button" onClick={() => onNavigate('Penugasan')}>Buka tugas <ArrowRight size={15} /></button></section> : <>
+    {user.role === 'sopir_bentor' ? <section className="panel driver-home-card"><span className="stat-icon stat-blue"><Truck size={19} /></span><div><h2>Periksa tugas pengangkutan Anda</h2><p>{assignments.filter((assignment) => ['Menunggu Sopir', 'Terlambat'].includes(assignment.status_tugas) || (assignment.sopir?.id_pengguna === user.id && !['Terverifikasi', 'Menunggu Verifikasi'].includes(assignment.status_tugas))).length} tugas tersedia atau aktif.</p></div><button className="primary-button" onClick={() => onNavigate('Penugasan')}>Buka tugas <ArrowRight size={15} /></button></section> : <>
       <div className="home-section-heading"><div><h2>Aktivitas terbaru</h2><p>Laporan sampah yang tercatat di area kampus.</p></div>{user.role === 'petugas_gedung' && <button className="primary-button" onClick={onCreateReport}><Plus size={16} /> Buat laporan</button>}</div>
       <ReportsTable reports={reports.slice(0, 5)} onOpenAttachment={onOpenAttachment} />
       <div className="dashboard-shortcuts"><button onClick={() => onNavigate('Laporan sampah')}><FileText size={17} /><span><strong>Kelola laporan</strong><small>Telusuri status penjemputan sampah.</small></span><ArrowRight size={16} /></button><button onClick={() => onNavigate('Peta kampus')}><MapPin size={17} /><span><strong>Peta kampus</strong><small>Lihat lokasi TPS dan laporan gedung.</small></span><ArrowRight size={16} /></button>{user.role === 'admin' && <button onClick={() => onNavigate('Penugasan')}><Truck size={17} /><span><strong>Penugasan bentor</strong><small>{stats.activeTasks} perjalanan sedang aktif.</small></span><ArrowRight size={16} /></button>}</div>
@@ -797,7 +1225,7 @@ function StatCard({ icon: Icon, label, value, color, caption }: { icon: LucideIc
 function ReportsPage({ user, reports, search, statusFilter, onSearch, onStatusFilter, onRefresh, onOpenAttachment, onCreate }: { user: User; reports: Report[]; search: string; statusFilter: string; onSearch: (value: string) => void; onStatusFilter: (value: string) => void; onRefresh: () => void; onOpenAttachment: (preview: AttachmentPreview) => void; onCreate: () => void }) {
   return <section className="panel page-table-panel"><div className="table-toolbar"><div><h2>Semua laporan</h2><p>{user.role === 'petugas_gedung' ? 'Laporan yang Anda catat dari area gedung.' : 'Laporan kondisi sampah dari seluruh area kampus.'}</p></div><div className="table-controls"><label className="search-control"><Search size={16} /><input value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Cari laporan atau lokasi..." /></label><select className="filter-control" value={statusFilter} onChange={(event) => onStatusFilter(event.target.value)}><option>Semua status</option><option>Menunggu Akumulasi</option><option>Masuk Penugasan</option><option>Dijemput</option><option>Selesai</option></select>{user.role === 'petugas_gedung' && <button className="primary-button table-create" onClick={onCreate}><Plus size={16} /> Laporan</button>}</div></div>
     <ReportsTable reports={reports} onOpenAttachment={onOpenAttachment} />
-    <div className="table-pagination"><span>Menampilkan <strong>{reports.length}</strong> laporan</span><button onClick={onRefresh}>Muat ulang data</button></div>
+    <div className="table-pagination"><span>Menampilkan <strong>{reports.length}</strong> laporan</span><button className="pagination-refresh" onClick={onRefresh}><RefreshCw size={15} aria-hidden="true" />Muat ulang data</button></div>
   </section>
 }
 
@@ -812,7 +1240,11 @@ function AssignmentsPage({
   assignments,
   buildings,
   officialDisposal,
+  disposalLocations,
   driverPosition,
+  focusedAssignmentId,
+  onSelectAssignment,
+  onError,
   onClaim,
   onStart,
   onCollect,
@@ -823,30 +1255,135 @@ function AssignmentsPage({
   assignments: ApiAssignment[]
   buildings: MapBuilding[]
   officialDisposal: OfficialDisposal | null
+  disposalLocations: OfficialDisposal[]
   driverPosition: { latitude: number; longitude: number } | null
+  focusedAssignmentId: string | null
+  onSelectAssignment: (id: string | null) => void
+  onError: (message: string) => void
   onClaim: (id: string) => void
   onStart: (id: string) => void
   onCollect: (assignmentId: string, detailId: string, building: string) => void
   onProof: (id: string) => void
   onOpenAttachment: (preview: AttachmentPreview) => void
 }) {
+  const [now, setNow] = useState(0)
+  const [routeOrders, setRouteOrders] = useState<Record<string, string[]>>({})
+  const focusedMapRef = useRef<HTMLDivElement>(null)
+  const focusedMapScrolled = useRef('')
+  const optimizedRouteKey = useRef('')
+  useEffect(() => {
+    const timerId = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timerId)
+  }, [])
+  useEffect(() => {
+    if (!focusedAssignmentId || !driverPosition) return
+    const assignment = assignments.find((item) => item.id_penugasan === focusedAssignmentId
+      && item.sopir?.id_pengguna === user.id)
+    if (!assignment) return
+    const targetDisposal = resolveAssignmentDisposal(assignment, disposalLocations, officialDisposal)
+    const pendingStops = assignment.detail_penugasan.filter((detail) => !detail.log_penjemputan)
+    const stopsByBuilding = new globalThis.Map<string, typeof pendingStops>()
+    pendingStops.forEach((detail) => {
+      const buildingStops = stopsByBuilding.get(detail.laporan.gedung.id_gedung) || []
+      buildingStops.push(detail)
+      stopsByBuilding.set(detail.laporan.gedung.id_gedung, buildingStops)
+    })
+    const routeStops = [...stopsByBuilding.values()]
+    if (routeStops.length < 2) return
+    const routeKey = [
+      focusedAssignmentId,
+      routeStops.map((details) => details.map((detail) => detail.id_detail).join('+')).join(','),
+      driverPosition.latitude.toFixed(5),
+      driverPosition.longitude.toFixed(5),
+      targetDisposal ? `${targetDisposal.latitude},${targetDisposal.longitude}` : '',
+    ].join(':')
+    if (optimizedRouteKey.current === routeKey) return
+    optimizedRouteKey.current = routeKey
+
+    const coordinates = [
+      `${driverPosition.longitude},${driverPosition.latitude}`,
+      ...routeStops.map(([detail]) => `${detail.laporan.gedung.koordinat_long},${detail.laporan.gedung.koordinat_lat}`),
+      ...(targetDisposal ? [`${targetDisposal.longitude},${targetDisposal.latitude}`] : []),
+    ]
+    const parameters = new URLSearchParams({ source: 'first', roundtrip: 'false', overview: 'false' })
+    if (targetDisposal) parameters.set('destination', 'last')
+    fetch(`https://router.project-osrm.org/trip/v1/driving/${coordinates.join(';')}?${parameters}`, {
+      signal: AbortSignal.timeout(10000),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Layanan rute merespons HTTP ${response.status}.`)
+        return response.json() as Promise<{ code: string; waypoints?: { waypoint_index: number }[]; message?: string }>
+      })
+      .then((payload) => {
+        const stopWaypoints = routeStops.map((details, index) => ({
+          detailIds: details.map((detail) => detail.id_detail),
+          waypointIndex: payload.waypoints?.[index + 1]?.waypoint_index,
+        }))
+        const indices = stopWaypoints.map((stop) => stop.waypointIndex)
+        if (payload.code !== 'Ok' || indices.some((index) => !Number.isInteger(index) || index! < 1 || index! > routeStops.length)) {
+          throw new Error(payload.message || 'Urutan rute jalan tidak tersedia.')
+        }
+        setRouteOrders((current) => ({
+          ...current,
+          [focusedAssignmentId]: [
+            ...assignment.detail_penugasan.filter((detail) => detail.log_penjemputan).map((detail) => detail.id_detail),
+            ...stopWaypoints
+              .sort((first, second) => first.waypointIndex! - second.waypointIndex!)
+              .flatMap((stop) => stop.detailIds),
+          ],
+        }))
+      })
+      .catch((cause: Error) => onError(`Urutan rute dari posisi GPS belum dapat dioptimalkan: ${cause.message}`))
+  }, [assignments, disposalLocations, driverPosition, focusedAssignmentId, officialDisposal, onError, user.id])
+  useEffect(() => {
+    const assignment = assignments.find((item) => item.id_penugasan === focusedAssignmentId
+      && item.sopir?.id_pengguna === user.id)
+    if (!assignment || focusedMapScrolled.current === focusedAssignmentId || !focusedMapRef.current) return
+    focusedMapScrolled.current = focusedAssignmentId!
+    window.setTimeout(() => focusedMapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100)
+  }, [assignments, focusedAssignmentId, user.id])
   const tasks = user.role === 'sopir_bentor'
-    ? assignments.filter((item) => item.status_tugas === 'Menunggu Sopir' || item.sopir?.id_pengguna === user.id)
+    ? assignments.filter((item) => ['Menunggu Sopir', 'Terlambat'].includes(item.status_tugas) || item.sopir?.id_pengguna === user.id)
     : assignments
+  const showAssignmentDetail = tasks.some((item) => item.id_penugasan === focusedAssignmentId)
   return <section className="assignment-list">
-    <div className="section-intro"><span className="intro-icon"><Truck size={19} /></span><span>{user.role === 'sopir_bentor' ? 'Ambil tugas yang tersedia, kunjungi setiap gedung sesuai urutan, konfirmasi pengambilan, lalu bawa muatan ke PPST UNAND.' : 'Penugasan dibuat otomatis dari laporan yang terkumpul dan ditampilkan untuk pemantauan serta verifikasi.'}</span></div>
-    {user.role === 'sopir_bentor' && !officialDisposal && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Koordinat resmi PPST belum dikonfigurasi. Admin perlu mengisi OFFICIAL_DISPOSAL_LATITUDE dan OFFICIAL_DISPOSAL_LONGITUDE sebelum bukti pembuangan dapat dikirim.</span></div>}
-    {tasks.map((assignment) => {
+    <div className="section-intro"><span className="intro-icon"><Truck size={19} /></span><span>{user.role === 'sopir_bentor' ? 'Ambil tugas yang tersedia, kunjungi setiap gedung sesuai urutan, konfirmasi pengambilan, lalu bawa muatan ke lokasi pembuangan tujuan.' : 'Penugasan dibuat otomatis dari laporan yang terkumpul dan ditampilkan untuk pemantauan serta verifikasi.'}</span></div>
+    {user.role === 'sopir_bentor' && disposalLocations.length === 0 && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Belum ada lokasi pembuangan aktif. Hubungi administrator sebelum menjalankan penugasan.</span></div>}
+    {!showAssignmentDetail && <div className="assignment-summary-list">{tasks.map((assignment) => {
+      const destination = assignment.detail_penugasan.map((detail) => detail.laporan.gedung.nama_gedung).join(' · ')
+      const schedule = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(assignment.tanggal_penugasan))
+      const statusColor = assignment.status_tugas === 'Terverifikasi' || assignment.status_tugas === 'Menunggu Verifikasi'
+        ? 'green'
+        : ['Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan'].includes(assignment.status_tugas)
+          ? 'blue'
+          : 'amber'
+      return <button type="button" className="panel assignment-summary-card" key={assignment.id_penugasan} onClick={() => onSelectAssignment(assignment.id_penugasan)}>
+        <span className="assignment-summary-main"><span className="assignment-id">{assignment.id_penugasan}</span><strong>{destination ? `${destination} → ${assignment.nama_lokasi_tpa_target}` : assignment.nama_lokasi_tpa_target}</strong><span>{schedule} · {assignment.total_rencana_kantong} kantong · {assignment.bentor.plat_nomor}</span></span>
+        <span className={`assignment-status assignment-${statusColor}`}><i />{assignment.status_tugas === 'Terlambat' ? 'Terlambat · Tersedia kembali' : assignment.status_tugas}</span>
+        <ChevronRight size={18} />
+      </button>
+    })}</div>}
+    {showAssignmentDetail && tasks.filter((item) => item.id_penugasan === focusedAssignmentId).map((assignment) => {
+      const targetDisposal = resolveAssignmentDisposal(assignment, disposalLocations, officialDisposal)
       const completedStops = assignment.detail_penugasan.filter((detail) => detail.log_penjemputan).length
-      const hasStarted = ['Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan', 'Menunggu Verifikasi', 'Terverifikasi'].includes(assignment.status_tugas)
+      const hasStarted = ['Terlambat', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan', 'Menunggu Verifikasi', 'Terverifikasi'].includes(assignment.status_tugas)
       const complete = ['Menunggu Verifikasi', 'Terverifikasi'].includes(assignment.status_tugas)
-      const progress = complete ? 100 : assignment.status_tugas === 'Menuju Pembuangan' ? 85 : hasStarted ? Math.max(25, Math.round(completedStops / assignment.detail_penugasan.length * 75)) : assignment.status_tugas === 'Diambil Sopir' ? 15 : 5
+      const progress = complete ? 100 : assignment.status_tugas === 'Menuju Pembuangan' || (assignment.status_tugas === 'Terlambat' && completedStops === assignment.detail_penugasan.length) ? 85 : hasStarted ? Math.max(25, Math.round(completedStops / assignment.detail_penugasan.length * 75)) : assignment.status_tugas === 'Diambil Sopir' ? 15 : 5
+      const deadlineAt = assignment.batas_waktu ? new Date(assignment.batas_waktu).getTime() : null
+      const remainingTime = deadlineAt === null ? null : Math.max(0, deadlineAt - now)
+      const isBeingWorkedOn = ['Diambil Sopir', 'Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan'].includes(assignment.status_tugas)
+      const countdown = remainingTime === null ? '' : `${Math.floor(remainingTime / 3600000)}j ${String(Math.floor(remainingTime / 60000) % 60).padStart(2, '0')}m ${String(Math.floor(remainingTime / 1000) % 60).padStart(2, '0')}d`
       const assignmentDriverPosition = user.role === 'sopir_bentor' && assignment.sopir?.id_pengguna === user.id
         ? driverPosition
         : assignment.koordinat_lat_sopir !== null && assignment.koordinat_long_sopir !== null
           ? { latitude: assignment.koordinat_lat_sopir, longitude: assignment.koordinat_long_sopir }
           : null
-      const routeStops = assignment.detail_penugasan.map((detail) => detail.laporan.gedung)
+      const orderedDetails = routeOrders[assignment.id_penugasan]
+        ? routeOrders[assignment.id_penugasan]
+          .map((detailId) => assignment.detail_penugasan.find((detail) => detail.id_detail === detailId))
+          .filter((detail): detail is ApiAssignment['detail_penugasan'][number] => Boolean(detail))
+        : assignment.detail_penugasan
+      const routeStops = orderedDetails.map((detail) => detail.laporan.gedung)
       const statusColor = assignment.status_tugas === 'Terverifikasi'
         ? 'green'
         : ['Dalam Perjalanan', 'Penjemputan', 'Menuju Pembuangan'].includes(assignment.status_tugas)
@@ -854,74 +1391,209 @@ function AssignmentsPage({
           : assignment.status_tugas === 'Menunggu Verifikasi'
             ? 'green'
             : 'amber'
-      return <article className="panel assignment-card" key={assignment.id_penugasan}>
-        <div className="assignment-top"><span className="assignment-id">{assignment.id_penugasan}</span><span className={`assignment-status assignment-${statusColor}`}><i />{assignment.status_tugas}</span></div>
+      return <div className="assignment-detail-view" key={assignment.id_penugasan}>
+        <button type="button" className="assignment-back-button" onClick={() => onSelectAssignment(null)}><ArrowLeft size={15} /> Semua penugasan</button>
+        <article className="panel assignment-card">
+        <div className="assignment-top"><span className="assignment-id">{assignment.id_penugasan}</span><div className="assignment-top-status">
+          {isBeingWorkedOn && countdown && now > 0 && <span className={`assignment-countdown ${remainingTime !== null && remainingTime <= 15 * 60 * 1000 ? 'assignment-countdown-urgent' : ''}`}><Clock3 size={13} />{remainingTime === 0 ? 'Memproses pelepasan' : `Sisa ${countdown}`}</span>}
+          <span className={`assignment-status assignment-${statusColor}`}><i />{assignment.status_tugas === 'Terlambat' ? 'Terlambat · Tersedia kembali' : assignment.status_tugas}</span>
+        </div></div>
         <h2>{routeStops.map((building) => building.nama_gedung).join(' · ')}</h2>
         <div className="assignment-meta"><span><Users size={15} /> {assignment.sopir?.nama_lengkap || 'Menunggu sopir'}</span><span><Bike size={15} /> {assignment.bentor.plat_nomor}</span><span><PackageCheck size={15} /> {assignment.total_rencana_kantong} / {assignment.bentor.kapasitas_maks_kantong} kantong</span></div>
         <div className="assignment-progress"><div><span>{assignment.detail_penugasan.length} titik pengangkutan</span><strong>{completedStops} / {assignment.detail_penugasan.length} selesai</strong></div><i><b className={`progress-${statusColor}`} style={{ width: `${progress}%` }} /></i></div>
-        <div className="assignment-stops">{assignment.detail_penugasan.map((detail, index) => <div key={detail.id_detail}><span>{index + 1}</span><strong>{detail.laporan.gedung.nama_gedung}</strong><small>{detail.log_penjemputan ? `${detail.log_penjemputan.jumlah_kantong_aktual} kantong · Dijemput` : `${detail.laporan.jumlah_kantong} kantong · ${detail.status_singgah}`}</small>{detail.log_penjemputan && <button type="button" className="file-link" onClick={() => onOpenAttachment({ url: detail.log_penjemputan!.url_foto_jemput, title: `Bukti pengambilan · ${detail.laporan.gedung.nama_gedung}` })}><FileText size={14} />Bukti foto</button>}{user.role === 'sopir_bentor' && assignment.sopir?.id_pengguna === user.id && !detail.log_penjemputan && ['Dalam Perjalanan', 'Penjemputan'].includes(assignment.status_tugas) && <button className="secondary-button" onClick={() => onCollect(assignment.id_penugasan, detail.id_detail, detail.laporan.gedung.nama_gedung)}>Konfirmasi Pengambilan</button>}</div>)}</div>
-        <MapPanel buildings={buildings} route={routeStops} officialDisposal={officialDisposal} driverPosition={assignmentDriverPosition} compact />
+        <div className="assignment-route-map" ref={assignment.id_penugasan === focusedAssignmentId ? focusedMapRef : undefined}>
+          <div className="assignment-route-heading"><strong>Rute penjemputan</strong><span>Urutan jalan dioptimalkan menuju {targetDisposal?.name || 'tujuan berikutnya'}</span></div>
+          <MapPanel key={`${assignment.id_penugasan}:${assignment.id_penugasan === focusedAssignmentId ? 'focused' : ''}`} buildings={buildings} route={routeStops} officialDisposal={targetDisposal} driverPosition={assignmentDriverPosition} compact />
+        </div>
+        <div className="assignment-stops">{orderedDetails.map((detail, index) => <div className={`assignment-stop ${detail.log_penjemputan ? 'assignment-stop-complete' : ''}`} key={detail.id_detail}>
+          <span className="assignment-stop-number">{String(index + 1).padStart(2, '0')}</span>
+          <div className="assignment-stop-heading"><strong>{detail.laporan.gedung.nama_gedung}</strong><span className={`assignment-stop-status ${detail.log_penjemputan ? 'assignment-stop-status-complete' : ''}`}>{detail.log_penjemputan ? 'Selesai' : detail.status_singgah}</span></div>
+          <small>{detail.log_penjemputan ? `${detail.log_penjemputan.jumlah_kantong_aktual} kantong · Dijemput` : `${detail.laporan.jumlah_kantong} kantong · Menunggu`}</small>
+          {detail.log_penjemputan && <button type="button" className="file-link assignment-stop-action" onClick={() => onOpenAttachment({ url: detail.log_penjemputan!.url_foto_jemput, title: `Bukti pengambilan · ${detail.laporan.gedung.nama_gedung}` })}><FileText size={14} />Bukti foto<ChevronRight size={14} /></button>}
+          {user.role === 'sopir_bentor' && assignment.sopir?.id_pengguna === user.id && !detail.log_penjemputan && ['Dalam Perjalanan', 'Penjemputan'].includes(assignment.status_tugas) && <button type="button" className="secondary-button assignment-stop-action" onClick={() => onCollect(assignment.id_penugasan, detail.id_detail, detail.laporan.gedung.nama_gedung)}>Konfirmasi pengambilan</button>}
+        </div>)}</div>
         {assignment.status_tugas === 'Menunggu Verifikasi' && assignment.log_pembuangan_akhir && <div className="assignment-bottom"><span>Bukti pembuangan menunggu verifikasi admin.</span><button type="button" className="file-link" onClick={() => onOpenAttachment({ url: assignment.log_pembuangan_akhir!.url_foto_bukti_tpa, title: 'Bukti pembuangan resmi' })}><FileText size={14} />Bukti pembuangan</button></div>}
+        {assignment.log_pembuangan_akhir?.status_verifikasi === 'Ditolak' && <div className="error-banner" role="status"><CircleHelp size={17} /><span>Bukti ditolak: {assignment.log_pembuangan_akhir.catatan_verifikasi || 'silakan perbarui bukti pembuangan.'} Ambil foto bukti baru dan kirim ulang.</span></div>}
         {user.role === 'sopir_bentor' && <div className="assignment-bottom">
-          {assignment.status_tugas === 'Menunggu Sopir' && <button className="primary-button" onClick={() => onClaim(assignment.id_penugasan)}><Check size={15} /> Ambil Penugasan</button>}
+          {['Menunggu Sopir', 'Terlambat'].includes(assignment.status_tugas) && <button className="primary-button" onClick={() => onClaim(assignment.id_penugasan)}><Check size={15} /> {assignment.status_tugas === 'Terlambat' ? 'Ambil kembali' : 'Ambil Penugasan'}</button>}
           {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Diambil Sopir' && <button className="primary-button" onClick={() => onStart(assignment.id_penugasan)}><Truck size={15} /> Jalankan Penugasan</button>}
-          {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Menuju Pembuangan' && <button className="primary-button" onClick={() => onProof(assignment.id_penugasan)} disabled={!officialDisposal}><FileCheck2 size={15} /> Selesaikan Penugasan</button>}
+          {assignment.sopir?.id_pengguna === user.id && assignment.status_tugas === 'Menuju Pembuangan' && <button className="primary-button" onClick={() => onProof(assignment.id_penugasan)} disabled={!targetDisposal}><FileCheck2 size={15} /> {assignment.log_pembuangan_akhir?.status_verifikasi === 'Ditolak' ? 'Kirim ulang bukti' : 'Selesaikan Penugasan'}</button>}
         </div>}
-      </article>
+        </article>
+      </div>
     })}
     {tasks.length === 0 && <div className="panel empty-state"><Truck size={22} /><strong>{user.role === 'sopir_bentor' ? 'Belum ada tugas tersedia' : 'Belum ada penugasan'}</strong><span>{user.role === 'admin' ? 'Penugasan akan muncul otomatis setelah laporan mencapai ambang akumulasi dan armada tersedia.' : 'Tugas pengangkutan baru akan muncul setelah sampah terakumulasi.'}</span></div>}
   </section>
 }
 
-function FleetPage({ vehicles }: { vehicles: Vehicle[] }) {
-  return <div className="fleet-grid">{vehicles.map((vehicle) => <article className="panel fleet-card" key={vehicle.id_bentor}><div className="fleet-card-head"><span className={`fleet-illustration fleet-${vehicle.status_operasional === 'tersedia' ? 'green' : 'blue'}`}><Bike size={28} /></span><span className={`assignment-status assignment-${vehicle.status_operasional === 'tersedia' ? 'green' : 'blue'}`}><i />{vehicle.status_operasional}</span></div><div className="fleet-id">{vehicle.id_bentor}</div><h2>{vehicle.plat_nomor}</h2><div className="fleet-spec"><span>Kapasitas maksimal</span><strong>{vehicle.kapasitas_maks_kantong} kantong</strong></div></article>)}{vehicles.length === 0 && <div className="panel empty-state"><Bike size={22} /><strong>Belum ada data armada</strong><span>Tambahkan armada di basis data SIPES.</span></div>}</div>
+function FleetPage({ vehicles, users, onSave, onDelete }: {
+  vehicles: Vehicle[]
+  users: ManagedUser[]
+  onSave: (id: string | null, details: VehicleInput) => Promise<void>
+  onDelete: (id: string) => void
+}) {
+  const [editor, setEditor] = useState<Vehicle | null | undefined>(undefined)
+  return <section className="fleet-admin">
+    <div className="table-toolbar fleet-toolbar"><div><h2>Armada terdaftar</h2><p>{vehicles.length} kendaraan tercatat dalam SIPS.</p></div><button className="primary-button" onClick={() => setEditor(null)}><Plus size={16} /> Tambah armada</button></div>
+    <div className="fleet-grid">{vehicles.map((vehicle) => {
+      const active = vehicle.penugasan.length > 0
+      const deleted = vehicle.status_operasional === 'dihapus'
+      const status = vehicle.status_operasional === 'tersedia' ? 'Tersedia' : vehicle.status_operasional === 'beroperasi' ? 'Beroperasi' : deleted ? 'Dihapus' : 'Perbaikan'
+      return <article className="panel fleet-card" key={vehicle.id_bentor}>
+        <div className="fleet-card-head">
+          <span className={`fleet-illustration fleet-${vehicle.status_operasional === 'tersedia' ? 'green' : 'blue'}`}><Bike size={28} /></span>
+          <span className={`assignment-status assignment-${vehicle.status_operasional === 'tersedia' ? 'green' : 'blue'}`}><i />{status}</span>
+        </div>
+        <div className="fleet-id">{vehicle.id_bentor}</div><h2>{vehicle.plat_nomor}</h2>
+        <div className="fleet-spec"><span>Kapasitas maksimal</span><strong>{vehicle.kapasitas_maks_kantong} kantong</strong></div>
+        <div className="fleet-spec"><span>Pemilik armada</span><strong>{vehicle.pemilik?.nama_lengkap || 'Belum ditetapkan'}</strong></div>
+        <div className="fleet-actions">
+          <button type="button" className="secondary-button" onClick={() => setEditor(vehicle)} disabled={active}>Ubah</button>
+          {!deleted && <button type="button" className="danger-button" onClick={() => onDelete(vehicle.id_bentor)} disabled={active}>Hapus</button>}
+        </div>
+        {active && <small className="field-help">Tidak dapat diubah saat digunakan dalam penugasan.</small>}
+      </article>
+    })}{vehicles.length === 0 && <div className="panel empty-state"><Bike size={22} /><strong>Belum ada data armada</strong><span>Tambahkan armada untuk mulai mengelola kendaraan.</span></div>}</div>
+    {editor !== undefined && <FleetForm vehicle={editor || undefined} users={users} onSave={onSave} onClose={() => setEditor(undefined)} />}
+  </section>
 }
 
-function MapPage({ buildings, officialDisposal }: { buildings: MapBuilding[]; officialDisposal: OfficialDisposal | null }) {
+function FleetForm({ vehicle, users, onSave, onClose }: {
+  vehicle?: Vehicle
+  users: ManagedUser[]
+  onSave: (id: string | null, details: VehicleInput) => Promise<void>
+  onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      await onSave(vehicle?.id_bentor || null, {
+        id_pemilik: String(form.get('id_pemilik') || '') || null,
+        plat_nomor: String(form.get('plat_nomor') || '').toUpperCase(),
+        kapasitas_maks_kantong: Number(form.get('kapasitas_maks_kantong')),
+        status_operasional: String(form.get('status_operasional') || 'tersedia') as VehicleInput['status_operasional'],
+      })
+      onClose()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <ModalShell title={vehicle ? 'Ubah data armada' : 'Tambah armada'} description="Atur nomor plat, kapasitas, status, dan pemilik armada." icon={Bike} onClose={onClose} closeOnEscape={!busy}>
+    <form className="admin-form" onSubmit={(event) => void submit(event)}>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <label>Nomor plat<input name="plat_nomor" defaultValue={vehicle?.plat_nomor} required minLength={3} maxLength={20} /></label>
+      <label>Kapasitas maksimal (kantong)<input name="kapasitas_maks_kantong" type="number" defaultValue={vehicle?.kapasitas_maks_kantong || 10} min={1} max={20} required /></label>
+      <label>Pemilik<select name="id_pemilik" defaultValue={vehicle?.id_pemilik || ''}><option value="">Belum ditetapkan</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name} (@{user.username})</option>)}</select></label>
+      <label>Status<select name="status_operasional" defaultValue={vehicle?.status_operasional === 'perbaikan' ? 'perbaikan' : 'tersedia'}><option value="tersedia">Tersedia</option><option value="perbaikan">Perbaikan</option></select></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : vehicle ? 'Simpan perubahan' : 'Tambah armada'}</button></div>
+    </form>
+  </ModalShell>
+}
+
+function MapPage({ buildings, disposalLocations }: { buildings: MapBuilding[]; disposalLocations: OfficialDisposal[] }) {
   if (buildings.length === 0) return <div className="panel empty-state"><Map size={22} /><strong>Data lokasi belum tersedia</strong><span>Jalankan inisialisasi basis data untuk memuat lokasi kampus.</span></div>
-  return <><div className="map-summary"><div><span className="stat-icon stat-green"><MapPin size={17} /></span><span><strong>{buildings.length} titik gedung</strong><small>Koordinat TPS Universitas Andalas</small></span></div><div><i className="map-status-dot" /> {officialDisposal ? `${officialDisposal.name} terpetakan` : 'Titik PPST belum dikonfigurasi'}</div></div><MapPanel buildings={buildings} officialDisposal={officialDisposal} /><p className="map-data-note">Peta satelit disediakan oleh Esri; peta jalan menggunakan OpenStreetMap. Gunakan pemilih layer di pojok kanan atas untuk berganti tampilan. Titik gedung berasal dari basis data SIPES; titik PPST hanya tampil setelah koordinat resminya dikonfigurasi.</p></>
+  return <><div className="map-summary"><div><span className="stat-icon stat-green"><MapPin size={17} /></span><span><strong>{buildings.length} titik gedung</strong><small>Koordinat TPS Universitas Andalas</small></span></div><div><i className="map-status-dot" /> {disposalLocations.length} lokasi pembuangan aktif terpetakan</div></div><MapPanel buildings={buildings} disposalLocations={disposalLocations} /><p className="map-data-note">Peta satelit disediakan oleh Esri; peta jalan menggunakan OpenStreetMap. Gunakan pemilih layer di pojok kanan atas untuk berganti tampilan. Titik gedung dan lokasi pembuangan aktif ditampilkan dari basis data SIPS.</p></>
 }
 
-function HistoryPage({ user, disposals, reports, onVerify, onOpenAttachment }: { user: User; disposals: Disposal[]; reports: Report[]; onVerify: (id: string) => void; onOpenAttachment: (preview: AttachmentPreview) => void }) {
+function HistoryPage({ user, disposals, reports, onVerify, onReject, onOpenAttachment }: {
+  user: User
+  disposals: Disposal[]
+  reports: Report[]
+  onVerify: (id: string) => void
+  onReject: (id: string, note: string) => Promise<void>
+  onOpenAttachment: (preview: AttachmentPreview) => void
+}) {
+  const [rejectionId, setRejectionId] = useState<string | null>(null)
   return <>
     <section className="history-callout"><span><ShieldCheck size={20} /></span><div><strong>Setiap pembuangan memiliki jejak yang dapat ditelusuri.</strong><p>Dokumentasi foto dan titik GPS membantu memverifikasi lokasi tujuan pembuangan.</p></div></section>
     <section className="panel page-table-panel"><div className="table-toolbar"><div><h2>Bukti pembuangan akhir</h2><p>Foto, koordinat, jumlah kantong, dan status verifikasi.</p></div></div>
-      <div className="history-timeline">{disposals.map((disposal) => <article className="history-entry" key={disposal.id_log_buang}><span className="timeline-mark"><Check size={15} /></span><span className="history-entry-copy"><strong>{disposal.nama_lokasi_tpa}</strong><small>{disposal.penugasan.id_penugasan} · {disposal.jumlah_kantong_dibuang} kantong · GPS {disposal.koordinat_lat_tpa.toFixed(5)}, {disposal.koordinat_long_tpa.toFixed(5)}</small></span><button type="button" className="file-link" onClick={() => onOpenAttachment({ url: disposal.url_foto_bukti_tpa, title: `Bukti pembuangan · ${disposal.nama_lokasi_tpa}` })}><FileText size={14} />Foto</button><StatusBadge status={disposal.status_verifikasi === 'Terverifikasi' ? 'Selesai' : 'Menunggu Verifikasi'} />{user.role === 'admin' && disposal.status_verifikasi === 'Menunggu Verifikasi' && <button className="table-action-button" onClick={() => onVerify(disposal.id_log_buang)}>Verifikasi</button>}</article>)}
+      <div className="history-timeline">{disposals.map((disposal) => <article className="history-entry" key={disposal.id_log_buang}>
+        <span className="timeline-mark"><Check size={15} /></span>
+        <span className="history-entry-copy">
+          <strong>{disposal.nama_lokasi_tpa}</strong>
+          <small>{disposal.penugasan.id_penugasan} · {disposal.jumlah_kantong_dibuang} kantong · GPS {disposal.koordinat_lat_tpa.toFixed(5)}, {disposal.koordinat_long_tpa.toFixed(5)}</small>
+          {disposal.catatan_verifikasi && <small>Catatan admin: {disposal.catatan_verifikasi}</small>}
+        </span>
+        <button type="button" className="file-link" onClick={() => onOpenAttachment({ url: disposal.url_foto_bukti_tpa, title: `Bukti pembuangan · ${disposal.nama_lokasi_tpa}` })}><FileText size={14} />Foto</button>
+        <StatusBadge status={disposal.status_verifikasi === 'Terverifikasi' ? 'Selesai' : disposal.status_verifikasi === 'Ditolak' ? 'Ditolak' : 'Menunggu Verifikasi'} />
+        {user.role === 'admin' && disposal.status_verifikasi === 'Menunggu Verifikasi' && <>
+          <button className="table-action-button" onClick={() => onVerify(disposal.id_log_buang)}>Verifikasi</button>
+          <button className="table-action-button table-action-danger" onClick={() => setRejectionId(disposal.id_log_buang)}>Tolak</button>
+        </>}
+      </article>)}
         {disposals.length === 0 && <div className="empty-state"><ShieldCheck size={22} /><strong>Belum ada bukti pembuangan</strong><span>Bukti foto dari sopir akan muncul setelah tugas diselesaikan.</span></div>}</div>
     </section>
     {reports.length > 0 && <><div className="home-section-heading"><div><h2>Laporan selesai</h2><p>Lokasi penjemputan yang sudah ditangani.</p></div></div><ReportsTable reports={reports} onOpenAttachment={onOpenAttachment} /></>}
+    {rejectionId && <DisposalRejectionForm
+      onClose={() => setRejectionId(null)}
+      onSubmit={async (note) => {
+        await onReject(rejectionId, note)
+        setRejectionId(null)
+      }}
+    />}
   </>
 }
 
-function ReportModal({ buildings, photo, onPhotoChange, error, onClose, onSubmit }: { buildings: Building[]; photo: File | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <ModalShell title="Buat laporan sampah" description="Catat jumlah dan kondisi sampah untuk dimasukkan ke akumulasi penjemputan." icon={FilePlus2} onClose={onClose}><form onSubmit={onSubmit}>
+function DisposalRejectionForm({ onClose, onSubmit }: { onClose: () => void; onSubmit: (note: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await onSubmit(String(new FormData(event.currentTarget).get('note') || '').trim())
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <ModalShell title="Tolak bukti pembuangan" description="Tuliskan alasan agar sopir tahu bukti atau data yang perlu diperbaiki." icon={CircleHelp} onClose={onClose} closeOnEscape={!busy}>
+    <form className="admin-form" onSubmit={(event) => void submit(event)}>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <label>Alasan penolakan<textarea name="note" rows={4} minLength={3} maxLength={1000} required placeholder="Contoh: Foto tidak menunjukkan lokasi pembuangan." /></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button type="submit" className="primary-button confirmation-danger" disabled={busy}>{busy ? 'Menyimpan...' : 'Tolak bukti'}</button></div>
+    </form>
+  </ModalShell>
+}
+
+function ReportModal({ buildings, photo, onPhotoChange, error, onClose, onSubmit, closeOnEscape }: { buildings: Building[]; photo: File | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (form: FormData) => void; closeOnEscape: boolean }) {
+  return <ModalShell title="Buat laporan sampah" description="Catat jumlah dan kondisi sampah untuk dimasukkan ke akumulasi penjemputan." icon={FilePlus2} onClose={onClose} closeOnEscape={closeOnEscape}><form onSubmit={(event) => { event.preventDefault(); onSubmit(new FormData(event.currentTarget)) }}>
     {error && <div className="login-error" role="alert">{error}</div>}
     <label>Lokasi gedung<select name="id_gedung" required defaultValue=""><option value="" disabled>Pilih gedung</option>{buildings.map((building) => <option key={building.id_gedung} value={building.id_gedung}>{building.nama_gedung}</option>)}</select></label>
-    <div className="form-row"><label>Jumlah kantong<input name="jumlah_kantong" type="number" min="1" max="500" placeholder="Contoh: 12" required /></label><label>Kondisi sampah<select name="kondisi_sampah" defaultValue="Hampir Penuh"><option>Normal</option><option>Hampir Penuh</option><option>Penuh</option><option>Mendesak</option></select></label></div>
+    <div className="form-row"><label>Jumlah kantong<input name="jumlah_kantong" type="number" min="1" max="20" placeholder="Contoh: 12" required /></label><label>Kondisi sampah<select name="kondisi_sampah" defaultValue="Hampir Penuh"><option>Normal</option><option>Hampir Penuh</option><option>Penuh</option><option>Mendesak</option></select></label></div>
     <label>Catatan<textarea name="catatan" placeholder="Catatan untuk sopir atau pengelola (opsional)" rows={3} /></label>
-    <CameraCapture label="Foto kondisi sampah (opsional)" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto opsional. Jika dilampirkan, format JPG, PNG, WebP, atau PDF maksimal 8 MB.</small>
-    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button"><FileCheck2 size={16} /> Kirim ke akumulasi</button></div>
+    <CameraCapture label="Foto kondisi sampah (wajib)" photo={photo} onPhotoChange={onPhotoChange} />
+    <small className="field-help">Lampirkan foto kondisi sampah sebagai dokumentasi. Format JPG, PNG, atau WebP, maksimal 4 MB.</small>
+    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo}><FileCheck2 size={16} /> Kirim ke akumulasi</button></div>
   </form></ModalShell>
 }
 
-function CollectionModal({ building, photo, onPhotoChange, error, onClose, onSubmit }: { building: string; photo: File | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <ModalShell title="Konfirmasi pengambilan" description={`Catat jumlah aktual dan bukti foto dari ${building}.`} icon={PackageCheck} onClose={onClose}><form onSubmit={onSubmit}>
+function CollectionModal({ building, photo, onPhotoChange, error, onClose, onSubmit, closeOnEscape }: { building: string; photo: File | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (form: FormData) => void; closeOnEscape: boolean }) {
+  return <ModalShell title="Konfirmasi pengambilan" description={`Catat jumlah aktual dan bukti foto dari ${building}.`} icon={PackageCheck} onClose={onClose} closeOnEscape={closeOnEscape}><form onSubmit={(event) => { event.preventDefault(); onSubmit(new FormData(event.currentTarget)) }}>
     {error && <div className="login-error" role="alert">{error}</div>}
     <label>Jumlah kantong yang benar-benar diambil<input name="jumlah_kantong_aktual" type="number" min="0" max="10000" placeholder="Jumlah aktual" required /></label>
     <CameraCapture label="Foto bukti pengambilan" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto bukti pengambilan wajib dilampirkan. Format JPG, PNG, atau WebP, maksimal 8 MB.</small>
+    <small className="field-help">Foto bukti pengambilan wajib dilampirkan. Format JPG, PNG, atau WebP, maksimal 4 MB.</small>
     <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo}><Check size={16} /> Konfirmasi Pengambilan</button></div>
   </form></ModalShell>
 }
 
-function ProofModal({ photo, officialDisposal, onPhotoChange, error, onClose, onSubmit }: { photo: File | null; officialDisposal: OfficialDisposal | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <ModalShell title="Selesaikan penugasan" description="Kirim foto bukti di PPST UNAND. GPS harus berada di dalam radius lokasi resmi." icon={FileCheck2} onClose={onClose}><form onSubmit={onSubmit}>
+function ProofModal({ photo, officialDisposal, onPhotoChange, error, onClose, onSubmit, closeOnEscape }: { photo: File | null; officialDisposal: OfficialDisposal | null; onPhotoChange: (photo: File | null) => void; error: string; onClose: () => void; onSubmit: (form: FormData) => void; closeOnEscape: boolean }) {
+  return <ModalShell title="Selesaikan penugasan" description={`Kirim bukti di ${officialDisposal?.name || 'lokasi pembuangan tujuan'}. GPS harus berada di dalam radius lokasi tersebut.`} icon={FileCheck2} onClose={onClose} closeOnEscape={closeOnEscape}><form onSubmit={(event) => { event.preventDefault(); onSubmit(new FormData(event.currentTarget)) }}>
     {error && <div className="login-error" role="alert">{error}</div>}
     <label>Jumlah kantong yang dibuang<input name="jumlah_kantong" type="number" min="0" max="10000" placeholder="Jumlah aktual" required /></label>
     <label>Lokasi resmi<input value={officialDisposal?.name || 'PPST UNAND'} readOnly /></label>
     <CameraCapture label="Foto bukti di lokasi pembuangan" photo={photo} onPhotoChange={onPhotoChange} />
-    <small className="field-help">Foto diambil langsung dengan kamera dalam format JPG, maksimal 8 MB. Koordinat GPS direkam saat dikirim.</small>
+    <small className="field-help">Foto diambil langsung dengan kamera dalam format JPG, PNG, atau WebP, maksimal 4 MB. Koordinat GPS direkam saat dikirim.</small>
     <div className="gps-notice"><MapPin size={16} /><span>{officialDisposal ? `GPS harus berada dalam radius ${officialDisposal.radiusMeters} m dari ${officialDisposal.name}. Izinkan akses lokasi saat mengirim.` : 'Koordinat PPST UNAND belum dikonfigurasi; penyelesaian penugasan dikunci.'}</span></div>
     <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button type="submit" className="primary-button" disabled={!photo || !officialDisposal}><ShieldCheck size={16} /> Selesaikan Penugasan</button></div>
   </form></ModalShell>
@@ -999,8 +1671,9 @@ function CameraCapture({ label, photo, onPhotoChange }: { label: string; photo: 
       setCameraError('Kamera belum siap. Tunggu sebentar lalu coba lagi.')
       return
     }
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
     const context = canvas.getContext('2d')
     if (!context) {
       setCameraError('Foto tidak dapat diproses oleh peramban ini.')
@@ -1019,7 +1692,7 @@ function CameraCapture({ label, photo, onPhotoChange }: { label: string; photo: 
       onPhotoChange(capturedPhoto)
       setCameraError('')
       stopCamera()
-    }, 'image/jpeg', 0.9)
+    }, 'image/jpeg', 0.8)
   }
 
   function retakePhoto() {
@@ -1077,10 +1750,10 @@ function AttachmentPreviewModal({ preview, onClose }: { preview: AttachmentPrevi
       </header>
       <div className="attachment-preview-content">
         {isPdf
-          ? <iframe title={preview.title} src={preview.url} />
+          ? <iframe title={preview.title} src={apiUrl(preview.url)} />
           : imageFailed
             ? <p className="attachment-preview-error" role="alert">Gambar bukti tidak dapat dimuat. Periksa koneksi server lalu coba lagi.</p>
-            : <img src={preview.url} alt={preview.title} onError={() => setImageFailed(true)} />}
+            : <img src={apiUrl(preview.url)} alt={preview.title} onError={() => setImageFailed(true)} />}
       </div>
       <footer className="attachment-preview-footer">
         <button type="button" className="secondary-button" onClick={onClose}><ArrowLeft size={15} /> Kembali ke halaman sebelumnya</button>
@@ -1089,16 +1762,38 @@ function AttachmentPreviewModal({ preview, onClose }: { preview: AttachmentPrevi
   </div>
 }
 
-function ModalShell({ title, description, icon: Icon, onClose, children }: { title: string; description: string; icon: LucideIcon; onClose: () => void; children: ReactNode }) {
+function ConfirmationModal({ confirmation, onCancel, onConfirm }: {
+  confirmation: Pick<PendingConfirmation, 'title' | 'description' | 'confirmLabel' | 'dangerous'>
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return <ModalShell title={confirmation.title} description={confirmation.description} icon={CircleHelp} onClose={onCancel} titleId="confirmation-title">
+    <div className="modal-actions">
+      <button type="button" className="secondary-button" onClick={onCancel} autoFocus>Batal</button>
+      <button type="button" className={`primary-button ${confirmation.dangerous ? 'confirmation-danger' : ''}`} onClick={onConfirm}>{confirmation.confirmLabel}</button>
+    </div>
+  </ModalShell>
+}
+
+function ModalShell({ title, description, icon: Icon, onClose, children, closeOnEscape = true, titleId = 'modal-title' }: {
+  title: string
+  description: string
+  icon: LucideIcon
+  onClose: () => void
+  children: ReactNode
+  closeOnEscape?: boolean
+  titleId?: string
+}) {
   useEffect(() => {
+    if (!closeOnEscape) return
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  }, [closeOnEscape, onClose])
 
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><span className="modal-icon"><Icon size={20} /></span><div><h2 id="modal-title">{title}</h2><p>{description}</p></div></div><button className="icon-button" aria-label="Tutup modal" onClick={onClose}><X size={18} /></button></div>{children}</section></div>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby={titleId}><div className="modal-header"><div><span className="modal-icon"><Icon size={20} /></span><div><h2 id={titleId}>{title}</h2><p>{description}</p></div></div><button type="button" className="icon-button" aria-label="Tutup modal" onClick={onClose}><X size={18} /></button></div>{children}</section></div>
 }
 
 function ConditionBadge({ condition }: { condition: Condition }) {
@@ -1106,8 +1801,8 @@ function ConditionBadge({ condition }: { condition: Condition }) {
   return <span className={`condition-badge ${className}`}><i />{condition}</span>
 }
 
-function StatusBadge({ status }: { status: ReportStatus | 'Menunggu Verifikasi' }) {
-  const className = status === 'Selesai' ? 'status-done' : ['Menunggu Akumulasi', 'Menunggu Verifikasi'].includes(status) ? 'status-waiting' : 'status-assigned'
+function StatusBadge({ status }: { status: ReportStatus | 'Menunggu Verifikasi' | 'Ditolak' }) {
+  const className = status === 'Selesai' ? 'status-done' : status === 'Ditolak' ? 'status-rejected' : ['Menunggu Akumulasi', 'Menunggu Verifikasi'].includes(status) ? 'status-waiting' : 'status-assigned'
   return <span className={`status-badge ${className}`}><i />{status}</span>
 }
 

@@ -10,3 +10,6 @@
 /sipes-unand/backend/.photo-backups/
 /sipes-unand/.env
 /sipes-unand/backend/.env
+/sipes-unand/frontend/.env
+/sipes-unand/frontend/.env.*
+!/sipes-unand/frontend/.env.example
